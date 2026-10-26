@@ -28,12 +28,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Set up sccache (Compiler Cache for Incremental Build)
-        uses: mozilla/sccache-action@v0.0.5
+      - name: Set up MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Configure CMake
+      - name: Set up sccache (Compiler Cache for Incremental Build)
+        uses: mozilla-actions/sccache-action@v0.0.8
+
+      - name: Configure CMake (Ninja + sccache)
         run: >
           cmake -B build -S .
+          -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_COMPILER_LAUNCHER=sccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
@@ -42,18 +46,19 @@ jobs:
           -DENABLE_EXTENDED_TESTS=OFF
 
       - name: Build targets (Incremental via sccache)
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --parallel
+
+      - name: Show sccache statistics
+        run: sccache --show-stats
 
       - name: Run CTest (Common Test Suite)
-        run: ctest --test-dir build -C Release --output-on-failure -L common
+        run: ctest --test-dir build --output-on-failure -L common
 
       - name: Stage Distribution Package
         shell: pwsh
         run: |
-          # Install binaries, libraries, and public headers via CMake install specification
-          cmake --install build --prefix dist --config Release
+          cmake --install build --prefix dist
 
-          # Include legal notices and bilingual documentation
           Copy-Item -Path LICENSE -Destination dist/
           Copy-Item -Path README.md -Destination dist/
           Copy-Item -Path README_zh.md -Destination dist/

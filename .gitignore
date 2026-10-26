@@ -26,12 +26,18 @@ Testing/
 *.so
 *.dylib
 
-# Archive outputs (preserve fixture archives)
+# Archive outputs
 *.7z
-!/tests/fixtures/header-encryption/*.7z
 *.zip
 *.tar
 *.tar.*
+*.gz
+*.bz2
+*.xz
+
+# Whitelist test assets (ensure test corpora and fixtures are tracked)
+!/tests/corpus/**
+!/tests/fixtures/**
 
 # IDE and OS metadata
 .vs/

@@ -1,0 +1,205 @@
+{
+  "generator": "qemu-img version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)\nCopyright (c) 2003-2023 Fabrice Bellard and the QEMU Project developers",
+  "cases": {
+    "qemu-fixed.vhdx.xz": {
+      "archive_sha256": "035537db66fc38e89fc1abb69b41ddbfb56f32940ef954206a854a83baab99ec",
+      "container_sha256": "7ddb10b4c780da8f7a12045a7165e0b0051d5bf41f0c7c332f867e26f22282e7",
+      "virtual_size": 1474560,
+      "raw_sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986",
+      "oracle": "fat12",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "qemu-fixed.mbr": {
+          "size": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        }
+      },
+      "reference": true
+    },
+    "qemu-dynamic.vhdx.xz": {
+      "archive_sha256": "f4ae60fc20485f0bd12e48ddfa9dc7e952d3e8c52ceca33a5228fc7344988d90",
+      "container_sha256": "d81257dad53e6c67cc9da5f048ab507e01282404e7e5654eaaaf60aad5f292ea",
+      "virtual_size": 8388608,
+      "raw_sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237",
+      "oracle": "fat16",
+      "block_size": 2097152,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "qemu-dynamic.mbr": {
+          "size": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "reference": true
+    },
+    "qemu-tail.vhdx.xz": {
+      "archive_sha256": "84d34477913149d5a78b62a3df8c16851f4f3e4a7b2b6f03c0c33d54737dd58b",
+      "container_sha256": "8a688c018b9ccc312e631b8251be70a9ed0203bdd441fad38f57308c490c1b52",
+      "virtual_size": 8389120,
+      "raw_sha256": "82a84f5d6b3b5b2ee79289b20edb990d62865441762b2f23914660fa7c5f6c89",
+      "oracle": "structured",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "qemu-tail.img": {
+          "size": 8389120,
+          "sha256": "82a84f5d6b3b5b2ee79289b20edb990d62865441762b2f23914660fa7c5f6c89"
+        }
+      },
+      "reference": false
+    },
+    "qemu-empty.vhdx.xz": {
+      "archive_sha256": "c019f22f404076a1ee0883c0c1cf701e9fb9635a2af6a0d5913e6d3a89d23e03",
+      "container_sha256": "e2dd00e5067351af8b873e3e81970870ba599ba2a1968cbdf58ceb5ea7e51cd0",
+      "virtual_size": 8388608,
+      "raw_sha256": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+      "oracle": "zero",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        0
+      ],
+      "files": {
+        "qemu-empty.img": {
+          "size": 8388608,
+          "sha256": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74"
+        }
+      },
+      "reference": true
+    },
+    "logical-4096.vhdx.xz": {
+      "archive_sha256": "c89fd3b4878fde1cf3b0f9de37e5471dd669458a4779962e808b5f45e5103ccd",
+      "container_sha256": "2ca2b96668d87bf72c7f3afc3ceda269c186a1b01768f3872e90c4a525b50c68",
+      "virtual_size": 1474560,
+      "raw_sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986",
+      "oracle": "fat12",
+      "block_size": 1048576,
+      "logical_sector": 4096,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "logical-4096.mbr": {
+          "size": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        }
+      },
+      "reference": true
+    },
+    "bat-states.vhdx.xz": {
+      "archive_sha256": "edbaaf8372c8f90dec9038fbefe73bfe772f16fe66fc0017d4e9def37d68dc7d",
+      "container_sha256": "95717cbb4d25b5b2ff717b7636638a499b24184db103a08afab7aedbd2c4b68d",
+      "virtual_size": 8389120,
+      "raw_sha256": "82a84f5d6b3b5b2ee79289b20edb990d62865441762b2f23914660fa7c5f6c89",
+      "oracle": "structured",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        0,
+        1,
+        2,
+        3,
+        6
+      ],
+      "files": {
+        "bat-states.img": {
+          "size": 8389120,
+          "sha256": "82a84f5d6b3b5b2ee79289b20edb990d62865441762b2f23914660fa7c5f6c89"
+        }
+      },
+      "reference": false
+    },
+    "relocated-regions.vhdx.xz": {
+      "archive_sha256": "0d152cf04cd4576a7787c43696014922c09d270f69ed2eb037cb11bd4a24a077",
+      "container_sha256": "dd23d8d0cd663a8dd2db4ee44e19a6283fa3b91a2788ba08119563d2adf08171",
+      "virtual_size": 1474560,
+      "raw_sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986",
+      "oracle": "fat12",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 3145728,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "relocated-regions.mbr": {
+          "size": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        }
+      },
+      "reference": true
+    },
+    "single-header.vhdx.xz": {
+      "archive_sha256": "5afbbf4a88dea797194a36137a0f0460ff4d40e5d9f703358fb57b6d5df3fb6b",
+      "container_sha256": "00dac484bb9d11c93c809122812c4e4ea2cfaca9821dd06f42c04bbaa58c8c32",
+      "virtual_size": 1474560,
+      "raw_sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986",
+      "oracle": "fat12",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 2097152,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "single-header.mbr": {
+          "size": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        }
+      },
+      "reference": false
+    },
+    "chunk-boundary.vhdx.xz": {
+      "archive_sha256": "7051c2274beb0eccfa7427502c07df62c65b825454efcc09dc857330281d8bce",
+      "container_sha256": "79c74bd91d54a334c4f34df188b95b719bf401715994be86d5e2bca5f91bc549",
+      "virtual_size": 4294967808,
+      "raw_sha256": "fc6a3b60c0a713820ea1faa82b357770d341c60e14e1e584e00ee72c255cf726",
+      "oracle": "chunk-boundary",
+      "block_size": 1048576,
+      "logical_sector": 512,
+      "bat_offset": 3145728,
+      "bat_length": 1048576,
+      "states": [
+        2,
+        6
+      ],
+      "files": {
+        "chunk-boundary.img": {
+          "size": 4294967808,
+          "sha256": "fc6a3b60c0a713820ea1faa82b357770d341c60e14e1e584e00ee72c255cf726"
+        }
+      },
+      "reference": false
+    }
+  }
+}

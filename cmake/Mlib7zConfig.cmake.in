@@ -1,0 +1,7 @@
+@PACKAGE_INIT@
+if(@Iconv_FOUND@)
+    include(CMakeFindDependencyMacro)
+    find_dependency(Iconv)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/Mlib7zTargets.cmake")
+check_required_components(Mlib7z)

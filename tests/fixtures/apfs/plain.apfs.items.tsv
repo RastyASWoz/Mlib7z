@@ -1,0 +1,5 @@
+F	hello.txt	plain.apfs.0.raw.xz
+F	empty	plain.apfs.1.raw.xz
+D	folder	-
+F	folder/中文-🚀.bin	plain.apfs.3.raw.xz
+A	folder/中文-🚀.bin:myxattr	plain.apfs.4.raw.xz

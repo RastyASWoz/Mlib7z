@@ -1,0 +1,123 @@
+# lib7z Project — Code Style Configuration
+# Compatible with clang-format 12+ and Visual Studio 2026
+# Based on: LLVM style, customized for 7z refactoring project
+
+Language: Cpp
+Standard: c++17
+
+# ── Indentation ──
+AccessModifierOffset: -2
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+IndentCaseLabels: false
+IndentAccessModifiers: false
+IndentPPDirectives: BeforeHash
+
+# ── Braces ──
+BreakBeforeBraces: Attach
+BraceWrapping:
+  AfterCaseLabel:  false
+  AfterClass:      false
+  AfterEnum:       false
+  AfterFunction:   false
+  AfterNamespace:  false
+  AfterStruct:     false
+  AfterUnion:      false
+  BeforeCatch:     false
+  BeforeElse:      false
+
+# ── Line Width ──
+ColumnLimit: 120
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseExpressionOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+AllowShortLoopsOnASingleLine: false
+
+# ── Spacing ──
+SpaceAfterCStyleCast: false
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeParens: ControlStatements
+SpaceInEmptyBlock: false
+SpaceInEmptyParentheses: false
+SpacesBeforeTrailingComments: 1
+SpacesInAngles: Never
+SpacesInCStyleCastParentheses: false
+SpacesInContainerLiterals: false
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+
+# ── Alignment ──
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+AlignConsecutiveMacros: false
+AlignEscapedNewlines: Left
+AlignOperands: true
+AlignTrailingComments: false
+
+# ── Pointers & References ──
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# ── Functions ──
+AlwaysBreakAfterReturnType: None
+AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+BreakConstructorInitializers: BeforeColon
+BreakInheritanceList: BeforeColon
+
+# ── Includes ──
+IncludeBlocks: Regroup
+IncludeCategories:
+  # Project headers
+  - Regex: '^"lib7z/'
+    Priority: 1
+    CaseSensitive: true
+  # C layer headers
+  - Regex: '^"C/'
+    Priority: 2
+    CaseSensitive: true
+  # Local headers
+  - Regex: '^".*\.h"'
+    Priority: 3
+  # C++ standard library
+  - Regex: '^<[a-z_]+>$'
+    Priority: 4
+  # C standard library
+  - Regex: '^<c[a-z]+>$'
+    Priority: 5
+SortIncludes: true
+
+# ── Comments ──
+ReflowComments: false
+
+# ── Macros ──
+# Z7_TRY is a control-flow macro (early return on error)
+StatementMacros:
+  - Z7_TRY
+  - Z7_TRY_VALUE
+  - CHECK
+  - RINOK
+
+# ── Namespaces ──
+CompactNamespaces: false
+NamespaceIndentation: None
+
+# ── Miscellaneous ──
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
+DerivePointerAlignment: false
+FixNamespaceComments: true
+MaxEmptyLinesToKeep: 1
+PenaltyBreakAssignment: 2
+PenaltyBreakBeforeFirstCallParameter: 19
+PenaltyBreakComment: 300
+PenaltyBreakFirstLessLess: 120
+PenaltyBreakString: 1000
+PenaltyExcessCharacter: 1000000
+PenaltyReturnTypeOnItsOwnLine: 200
+SortUsingDeclarations: true

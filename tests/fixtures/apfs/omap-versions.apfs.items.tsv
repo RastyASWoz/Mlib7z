@@ -1,0 +1,5 @@
+F	hello.txt	omap-versions.apfs.0.raw.xz
+F	empty	omap-versions.apfs.1.raw.xz
+D	folder	-
+F	folder/中文-🚀.bin	omap-versions.apfs.3.raw.xz
+A	folder/中文-🚀.bin:myxattr	omap-versions.apfs.4.raw.xz

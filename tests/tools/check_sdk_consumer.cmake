@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.16)
+get_filename_component(root "${BUILD_ROOT}" ABSOLUTE)
+get_filename_component(stage "${BUILD_ROOT}/sdk-consumer-check" ABSOLUTE)
+file(TO_CMAKE_PATH "${root}" root)
+file(TO_CMAKE_PATH "${stage}" stage)
+string(FIND "${stage}/" "${root}/" inside)
+if(NOT inside EQUAL 0 OR stage STREQUAL root)
+    message(FATAL_ERROR "SDK consumer staging directory must be a child of the active build")
+endif()
+file(REMOVE_RECURSE "${stage}")
+function(run)
+    execute_process(COMMAND ${ARGV} RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "SDK consumer step failed (${result}): ${ARGV}")
+    endif()
+endfunction()
+run("${CMAKE_COMMAND}" --install "${BUILD_ROOT}" --config "${BUILD_CONFIG}" --prefix "${stage}/install")
+if(NOT EXISTS "${stage}/install/${INSTALL_INCLUDEDIR}/lib7z/mlib7z.hpp")
+    message(FATAL_ERROR "Installed SDK is missing lib7z/mlib7z.hpp")
+endif()
+
+# Exercise the installed shared library before configuring any C/C++ consumer.
+# ctypes needs the runtime binary alone, with no compiler or SDK build step.
+if(REQUIRE_FFI)
+    set(installed_ffi "${stage}/install/${FFI_INSTALL_LIBRARY}")
+    if(NOT EXISTS "${installed_ffi}")
+        message(FATAL_ERROR "Installed SDK is missing the C ABI shared library: ${installed_ffi}")
+    endif()
+    if(PYTHON_EXECUTABLE)
+        run("${PYTHON_EXECUTABLE}" -B "${SOURCE_ROOT}/tests/ffi/test_smoke_c_abi.py"
+            --library "${installed_ffi}")
+    else()
+        message(STATUS "Python3 unavailable: installed C ABI runtime smoke test not run")
+    endif()
+endif()
+set(configure "${CMAKE_COMMAND}" -S "${SOURCE_ROOT}/tests/sdk-consumer" -B "${stage}/build" -G "${HOST_GENERATOR}"
+    "-DCMAKE_PREFIX_PATH=${stage}/install" "-DCMAKE_BUILD_TYPE=${BUILD_CONFIG}"
+    "-DCONSUMER_SOURCE=${SOURCE_ROOT}/tests/unit/test_cpp_registry_link.cpp"
+    "-DC_CONSUMER_SOURCE=${SOURCE_ROOT}/tests/sdk-consumer/c_consumer.c"
+    "-DREQUIRE_FFI=${REQUIRE_FFI}")
+if(NOT HOST_PLATFORM STREQUAL "")
+    list(APPEND configure -A "${HOST_PLATFORM}")
+endif()
+run(${configure})
+run("${CMAKE_COMMAND}" --build "${stage}/build" --config "${BUILD_CONFIG}")
+run("${CMAKE_CTEST_COMMAND}" --test-dir "${stage}/build" -C "${BUILD_CONFIG}" --output-on-failure)

@@ -1,0 +1,221 @@
+{
+  "generator": "Python zlib / liblzma and independent APM constructor",
+  "cases": {
+    "empty-fws.swf": {
+      "archive_sha256": "cee723044a08e753fd48303e84dce23d8375444c6fddfd3bc29619343f6f483d",
+      "format": "Swf",
+      "uncompressed": "expected/empty.swf",
+      "files": {
+        "0.1": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "variant": "fws"
+    },
+    "empty-cws.swf": {
+      "archive_sha256": "82bada533b825c52906675b23fb8ce32a265f62a5c82245d79aebc261081300b",
+      "format": "Swfc",
+      "uncompressed": "expected/empty.swf",
+      "files": {},
+      "variant": "cws"
+    },
+    "empty-zws.swf": {
+      "archive_sha256": "368d2abfecebeafd3551d566bee5e7bb5709edec657d359d0ccefc4efd424087",
+      "format": "Swfc",
+      "uncompressed": "expected/empty.swf",
+      "files": {},
+      "variant": "zws"
+    },
+    "tags-fws.swf": {
+      "archive_sha256": "c2ab4e0d55e10aca40f81082472d241edbe8d109f5dfbf355d68a4a57d8be930",
+      "format": "Swf",
+      "uncompressed": "expected/tags.swf",
+      "files": {
+        "0.9": {
+          "size": 3,
+          "sha256": "bf7cbe09d71a1bcc373ab9a764917f730a6ed951ffa1a7399b7abd8f8fd73cb4"
+        },
+        "1.77": {
+          "size": 9,
+          "sha256": "f010693cbe15a79a3a8e6df29a471da2bec002d0673c17e24843811d9112092f"
+        },
+        "2.87": {
+          "size": 1300123,
+          "sha256": "468b8b2cddaf409f5f50508ac5d240e7106788411749dc3df11d262c6e337126"
+        },
+        "3.999": {
+          "size": 11,
+          "sha256": "0d4a6b3079f9ea2cb657de3d67b277bfd183f091204a18e51d60b31f371ec316"
+        },
+        "4.1": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "variant": "fws"
+    },
+    "tags-cws.swf": {
+      "archive_sha256": "e01d57b3f812beb0beffc665066c24c0099a7bb3a8d17dc525e24b656378ef93",
+      "format": "Swfc",
+      "uncompressed": "expected/tags.swf",
+      "files": {},
+      "variant": "cws"
+    },
+    "tags-zws.swf": {
+      "archive_sha256": "b718b3169448b424cba3d25e37048888398ad6e379a6878e053dfd216bed8eae",
+      "format": "Swfc",
+      "uncompressed": "expected/tags.swf",
+      "files": {},
+      "variant": "zws"
+    },
+    "apm-512.apm": {
+      "archive_sha256": "dbbcad07bed4b78ca4b46718036eae422163af3c454c04fdf5546f3892288847",
+      "format": "Apm",
+      "block": 512,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 512,
+          "size": 1536,
+          "sha256": "bf563847d9a3e964bd26262401f528f86e99cffaaea2f202f2a26179bf335c57"
+        },
+        "alpha.hfs": {
+          "offset": 8192,
+          "size": 131584,
+          "sha256": "cef73fd48713799aa3dbebb93f6ba8f01a436694557579bc50c5e3cb2fe6cb62"
+        },
+        "beta.Apple_File": {
+          "offset": 358400,
+          "size": 66048,
+          "sha256": "10fb8f5fa1e2495d5552aad442d6a91f121d5618e5b0023280e663c8e6d670da"
+        }
+      }
+    },
+    "apm-1024.apm": {
+      "archive_sha256": "b798700b19997fef8c3e6f979f7aada7455654b20d8ae16e6f638912d7e4cec0",
+      "format": "Apm",
+      "block": 1024,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 1024,
+          "size": 3072,
+          "sha256": "b16ef53e79947649114989d2dab3732fae8ae2e63e8e10eadc0cd8fade12d8c0"
+        },
+        "alpha.hfs": {
+          "offset": 16384,
+          "size": 263168,
+          "sha256": "3bbe1b05dc37d39099f9c1ecdd571944ad94fc02c43b98a8c3c6e10a8f6b544c"
+        },
+        "beta.Apple_File": {
+          "offset": 716800,
+          "size": 132096,
+          "sha256": "983ca4572e2be9ff6ed7b9fb1eb90573f8e790e67de91e850266b492d2a2dca4"
+        }
+      }
+    },
+    "apm-2048.apm": {
+      "archive_sha256": "0768197ea20656955617799fd26f9e56e23db340ec927555376ccc70aab6144b",
+      "format": "Apm",
+      "block": 2048,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 2048,
+          "size": 6144,
+          "sha256": "4747d782b1e35b5b3ef9359ab75646f1faf7b70820133067c62df2e70eed01b2"
+        },
+        "alpha.hfs": {
+          "offset": 32768,
+          "size": 526336,
+          "sha256": "fb1d81341dcc8a6dcfe9f1c697de251a1dca7b44fb8df5f227768969b041f971"
+        },
+        "beta.Apple_File": {
+          "offset": 1433600,
+          "size": 264192,
+          "sha256": "48ede089424f316a3dd9e154a27e8c1d3d6df77073955973441bccfb907a202b"
+        }
+      }
+    },
+    "apm-4096.apm": {
+      "archive_sha256": "0d9d3205532e9e7f1bf9fe0201699120e5785664e701630849459945728d79bf",
+      "format": "Apm",
+      "block": 4096,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 4096,
+          "size": 12288,
+          "sha256": "f7a81ab8acb06f3be7c908d20256e8e960e14ffc75ae1db43d22310f6fecdec7"
+        },
+        "alpha.hfs": {
+          "offset": 65536,
+          "size": 1052672,
+          "sha256": "3a1d0e4d6e978b50f38458ea704baa3c7686a2f584f33ea404b09891d75a10a7"
+        },
+        "beta.Apple_File": {
+          "offset": 2867200,
+          "size": 528384,
+          "sha256": "80541a1260a34d6b75d9dd62d9df26b893062d5940369e0d2acb22f4b5b78bcd"
+        }
+      }
+    },
+    "apm-hybrid.apm": {
+      "archive_sha256": "d681a00064a90dd9e74842e6e99150f5c5b5c8f712a32623d16b477245e62233",
+      "format": "Apm",
+      "block": 512,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 512,
+          "size": 1536,
+          "sha256": "bf563847d9a3e964bd26262401f528f86e99cffaaea2f202f2a26179bf335c57"
+        },
+        "alpha.hfs": {
+          "offset": 8192,
+          "size": 131584,
+          "sha256": "cef73fd48713799aa3dbebb93f6ba8f01a436694557579bc50c5e3cb2fe6cb62"
+        },
+        "beta.Apple_File": {
+          "offset": 358400,
+          "size": 66048,
+          "sha256": "10fb8f5fa1e2495d5552aad442d6a91f121d5618e5b0023280e663c8e6d670da"
+        }
+      },
+      "declared_block": 2048
+    },
+    "parted.apm": {
+      "archive_sha256": "4cb5ba2ee46fd23ea06ef679c0ba104658cd6dd920a9d1a2313a5cf1f9c33460",
+      "format": "Apm",
+      "block": 512,
+      "files": {
+        "Apple.Apple_partition_map": {
+          "offset": 512,
+          "size": 32256,
+          "sha256": "7ae219d14e1b5032b89955b9bfdbf1c89a0434fcde7b1bfaf2b4d31e217a0615"
+        },
+        "alpha.hfs": {
+          "offset": 1048576,
+          "size": 2097152,
+          "sha256": "43b232998bada098fa429bf2df21c3b310f90a7a320aa4f026aad810c470d1fb"
+        },
+        "beta.hfs": {
+          "offset": 5242880,
+          "size": 1048576,
+          "sha256": "78844588548e63d493c59204430a7ee9dad33c72b411d186977778bf2ad9c29c"
+        },
+        "Extra3.free": {
+          "offset": 32768,
+          "size": 1015808,
+          "sha256": "a16009432ec1c64eaf538167a07a31b8cbbdcbee4458ad1b8110915d839f3156"
+        },
+        "Extra4.free": {
+          "offset": 3145728,
+          "size": 2097152,
+          "sha256": "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee"
+        },
+        "Extra5.free": {
+          "offset": 6291456,
+          "size": 10485760,
+          "sha256": "e5b844cc57f57094ea4585e235f36c78c1cd222262bb89d53c94dcb4d6b3e55d"
+        }
+      }
+    }
+  }
+}

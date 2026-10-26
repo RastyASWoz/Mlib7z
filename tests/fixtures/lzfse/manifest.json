@@ -1,0 +1,348 @@
+{
+  "generator": "independent packaged LZFSE 1.0 plus separate upstream v1 / frame constructors",
+  "cases": {
+    "empty.lzfse": {
+      "archive_sha256": "9502b7226136d6e97cbe78c04ac9ea572595fc7b25ae1394759d45a1796b86ff",
+      "format": "codec",
+      "expected": "expected/empty.bin",
+      "size": 0,
+      "blocks": [
+        {
+          "magic": "bvx-",
+          "offset": 0,
+          "header": 8,
+          "raw": 0,
+          "packed": 0
+        },
+        {
+          "magic": "bvx$",
+          "offset": 8,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "tiny.lzfse": {
+      "archive_sha256": "2828a92ef1d35fbcb699ecdfa0385afdfd6f220287ad03d1092617936855da25",
+      "format": "codec",
+      "expected": "expected/tiny.bin",
+      "size": 3,
+      "blocks": [
+        {
+          "magic": "bvx-",
+          "offset": 0,
+          "header": 8,
+          "raw": 3,
+          "packed": 3
+        },
+        {
+          "magic": "bvx$",
+          "offset": 11,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "lzvn.lzfse": {
+      "archive_sha256": "e6f622f9028944e79d242af2539d5c045dee5b28942052509657cc1385bf6ae3",
+      "format": "codec",
+      "expected": "expected/lzvn.bin",
+      "size": 2048,
+      "blocks": [
+        {
+          "magic": "bvxn",
+          "offset": 0,
+          "header": 12,
+          "raw": 2048,
+          "packed": 48
+        },
+        {
+          "magic": "bvx$",
+          "offset": 60,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "lzvn.dmg": {
+      "archive_sha256": "8bce564d516c22ba0511d5cf2ce57309ff6759e5d5d73e52437597d6290244b5",
+      "format": "Dmg",
+      "expected": "expected/lzvn.bin",
+      "files": {
+        "0.free": {
+          "size": 2048,
+          "sha256": "dce7fcf6d80f2fd9b9daeb79ebd7f25fcae5876ac9df095345889b38cd892cfe"
+        }
+      }
+    },
+    "v2.lzfse": {
+      "archive_sha256": "ae199c88d9e7ea1b0e33be9a16cb70737063220fef73b19e337330e9eaa890a5",
+      "format": "codec",
+      "expected": "expected/v2.bin",
+      "size": 131072,
+      "blocks": [
+        {
+          "magic": "bvx2",
+          "offset": 0,
+          "header": 152,
+          "raw": 131072,
+          "packed": 951
+        },
+        {
+          "magic": "bvx$",
+          "offset": 1103,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "v2.dmg": {
+      "archive_sha256": "d9efe17abbf3c051240d7a7ce6cac9c78d7d7b38b658504c756fab7dfd195fd9",
+      "format": "Dmg",
+      "expected": "expected/v2.bin",
+      "files": {
+        "0.free": {
+          "size": 131072,
+          "sha256": "05a66ac297edefadddf5ed52ce9ab9f9764511b9aa4a02eb10de34842429e6ac"
+        }
+      }
+    },
+    "raw.lzfse": {
+      "archive_sha256": "9b44c1cec47cba73a6642d1932777e0e25acc17cca1e11e0d7bb2bf007309a6e",
+      "format": "codec",
+      "expected": "expected/raw.bin",
+      "size": 32768,
+      "blocks": [
+        {
+          "magic": "bvx-",
+          "offset": 0,
+          "header": 8,
+          "raw": 32768,
+          "packed": 32768
+        },
+        {
+          "magic": "bvx$",
+          "offset": 32776,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "raw.dmg": {
+      "archive_sha256": "fb0f83082cdb47504988b06b5e2cba10b98478f9e22e429d51c0e46f12244ea7",
+      "format": "Dmg",
+      "expected": "expected/raw.bin",
+      "files": {
+        "0.free": {
+          "size": 32768,
+          "sha256": "5a3e202662ba351dc90571e8e5e0480e2bb0b24696a805eab7ea11287623b50e"
+        }
+      }
+    },
+    "large.lzfse": {
+      "archive_sha256": "494dfaad9201a430d8e1aad11427c9e716e7ae9adf25c6929d709772ec1672d1",
+      "format": "codec",
+      "expected": "expected/large.bin",
+      "size": 2621440,
+      "blocks": [
+        {
+          "magic": "bvx2",
+          "offset": 0,
+          "header": 220,
+          "raw": 39690,
+          "packed": 39860
+        },
+        {
+          "magic": "bvx2",
+          "offset": 40080,
+          "header": 216,
+          "raw": 2581750,
+          "packed": 27632
+        },
+        {
+          "magic": "bvx$",
+          "offset": 67928,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "large.dmg": {
+      "archive_sha256": "e706f284a2d192bf74ac8f524f1b6dd4bad9450316b3fa9383aec71832a295cb",
+      "format": "Dmg",
+      "expected": "expected/large.bin",
+      "files": {
+        "0.free": {
+          "size": 2621440,
+          "sha256": "cea80ec9841d130778d6382e5b6ca3921e01fb768f48862b6535d7456bd746aa"
+        }
+      }
+    },
+    "hfs.lzfse": {
+      "archive_sha256": "99c5e6e35521e11887470f34856bf294abdfc094dd7c06cb3bc3728499ea0c8b",
+      "format": "codec",
+      "expected": "expected/hfs.bin",
+      "size": 16777216,
+      "blocks": [
+        {
+          "magic": "bvx2",
+          "offset": 0,
+          "header": 180,
+          "raw": 16777216,
+          "packed": 14771
+        },
+        {
+          "magic": "bvx$",
+          "offset": 14951,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "hfs.dmg": {
+      "archive_sha256": "a02870d3aa2eaee04a9d03f17859015bda808825e95f8fd7e59dc68d86c6c989",
+      "format": "Dmg",
+      "expected": "expected/hfs.bin",
+      "files": {
+        "0.hfs": {
+          "size": 16777216,
+          "sha256": "013e8fd4c9cd47056db0c1fb5a4efedca5806ad010c40d3e3181f48a6b9c921a"
+        }
+      }
+    },
+    "v1.lzfse": {
+      "archive_sha256": "277f5fe74d7fdd9a6de96be7f1d1e89c89a1160dddaff65199044801231524e7",
+      "format": "codec",
+      "expected": "expected/v1.bin",
+      "size": 2621440,
+      "blocks": [
+        {
+          "magic": "bvx1",
+          "offset": 0,
+          "header": 772,
+          "raw": 39690,
+          "packed": 39860
+        },
+        {
+          "magic": "bvx1",
+          "offset": 40632,
+          "header": 772,
+          "raw": 2581750,
+          "packed": 27632
+        },
+        {
+          "magic": "bvx$",
+          "offset": 69036,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "v1.dmg": {
+      "archive_sha256": "f458111f22cf47d7f4de3d2195c2772996bbdbc2ea9085ad5dd5c0409ec06047",
+      "format": "Dmg",
+      "expected": "expected/v1.bin",
+      "files": {
+        "0.free": {
+          "size": 2621440,
+          "sha256": "cea80ec9841d130778d6382e5b6ca3921e01fb768f48862b6535d7456bd746aa"
+        }
+      }
+    },
+    "mixed.lzfse": {
+      "archive_sha256": "db624756e76ffca075090270d0e770196662fcb87ec8a3e325d79ea9083b6658",
+      "format": "codec",
+      "expected": "expected/mixed.bin",
+      "size": 133632,
+      "blocks": [
+        {
+          "magic": "bvx-",
+          "offset": 0,
+          "header": 8,
+          "raw": 512,
+          "packed": 512
+        },
+        {
+          "magic": "bvx2",
+          "offset": 520,
+          "header": 152,
+          "raw": 131072,
+          "packed": 951
+        },
+        {
+          "magic": "bvxn",
+          "offset": 1623,
+          "header": 12,
+          "raw": 2048,
+          "packed": 48
+        },
+        {
+          "magic": "bvx$",
+          "offset": 1683,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "mixed.dmg": {
+      "archive_sha256": "0a180d12a5df29f8dbccc838757555a4f0cce74f0d8babc34d3d1e396e12feb7",
+      "format": "Dmg",
+      "expected": "expected/mixed.bin",
+      "files": {
+        "0.free": {
+          "size": 133632,
+          "sha256": "45552c959df161b802486d404476389591ea8faf80d185f6812b7553f4febaf8"
+        }
+      }
+    },
+    "reuse.lzfse": {
+      "archive_sha256": "88e341b71c2d22506d3afff61f1c520fb9173864812d6f5d265bc4c18e9e1a78",
+      "format": "codec",
+      "expected": "expected/reuse.bin",
+      "size": 262144,
+      "blocks": [
+        {
+          "magic": "bvx2",
+          "offset": 0,
+          "header": 152,
+          "raw": 131072,
+          "packed": 951
+        },
+        {
+          "magic": "bvx2",
+          "offset": 1103,
+          "header": 32,
+          "raw": 131072,
+          "packed": 951
+        },
+        {
+          "magic": "bvx$",
+          "offset": 2086,
+          "header": 4,
+          "raw": 0,
+          "packed": 0
+        }
+      ]
+    },
+    "reuse.dmg": {
+      "archive_sha256": "881ca144dd9fc7b8e6975e25e67e4ddd2cbb12d3d05ae76ff6c62ece690ffa3f",
+      "format": "Dmg",
+      "expected": "expected/reuse.bin",
+      "files": {
+        "0.free": {
+          "size": 262144,
+          "sha256": "3aa90160cf0152332a9f8b3fe33ce54d7a3241cfd621a57e625813e4662349ee"
+        }
+      }
+    }
+  }
+}

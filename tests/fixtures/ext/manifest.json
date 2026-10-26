@@ -1,0 +1,404 @@
+{
+  "generator": "WSL Ubuntu e2fsprogs mke2fs/debugfs 1.47.0 (no mounts)",
+  "cases": {
+    "ext2-1k.img.xz": {
+      "archive_sha256": "fb6fd24679d9dc5e569e03aa17554ac5ce61331228397626cdb93492c16b48d7",
+      "image_sha256": "551f2c563181e5f681f9f08c1182ff03ecaa502499daf9205105355ba5835cdb",
+      "image_bytes": 33554432,
+      "block_size": 1024,
+      "format": "ext2",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2750\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0-11):676-687, (IND):688, (12-267):689-944, (DIND):945, (IND):946, (268-523):947-1202, (IND):1203, (524-779):1204-1459, (IND):1460, (780-1035):1461-1716, (IND):1717, (1036-1291):1718-1973, (IND):1974, (1292-1367):1975-2050\nTOTAL: 1375\n\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 6\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(8):2054, (IND):2055, (192):2056\nTOTAL: 3\n\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 34\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):659, (IND):660, (16):661, (32):662, (48):663, (64):664, (80):665, (96):666, (112):667, (128):668, (144):669, (160):670, (176):671, (192):672, (208):673, (224):674, (240):675\nTOTAL: 17\n\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 2\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):2053\nTOTAL: 1\n\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": [
+        "sparse.bin"
+      ]
+    },
+    "ext2-4k.img.xz": {
+      "archive_sha256": "943076ede1e3d7f83e6fae708482e87a4d3296002dd3dd207924ed25a3a5ae74",
+      "image_sha256": "750c2d3b1012bf58e719b2d22bac0c2908c6b23551d32966c4f25a09746977f1",
+      "image_bytes": 33554432,
+      "block_size": 4096,
+      "format": "ext2",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2744\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0-11):541-552, (IND):553, (12-341):554-883\nTOTAL: 343\n\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 24\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(2):887, (IND):888, (48):889\nTOTAL: 3\n\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 136\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):524, (4):525, (8):526, (IND):527, (12):528, (16):529, (20):530, (24):531, (28):532, (32):533, (36):534, (40):535, (44):536, (48):537, (52):538, (56):539, (60):540\nTOTAL: 17\n\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 8\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):886\nTOTAL: 1\n\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": []
+    },
+    "ext3-1k.img.xz": {
+      "archive_sha256": "9bded092500cf3f1a41805745d2416f8e2a7eaef7d70592572f37ff001defe4d",
+      "image_sha256": "7edb32ce713307e6480a607b450bbb2c1e6df091a5c382b83fe6e5b03be3d688",
+      "image_bytes": 33554432,
+      "block_size": 1024,
+      "format": "ext3",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        },
+        "[SYS]/Journal": {
+          "bytes": 4194304,
+          "sha256": "60646e9e5f621b50e79695c83f23d388208c06fe6d66705aa0e8ebca907456fd"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir",
+        "[SYS]"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2750\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0-11):4789-4800, (IND):4801, (12-267):4802-5057, (DIND):5058, (IND):5059, (268-523):5060-5315, (IND):5316, (524-779):5317-5572, (IND):5573, (780-1035):5574-5829, (IND):5830, (1036-1291):5831-6086, (IND):6087, (1292-1367):6088-6163\nTOTAL: 1375\n\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 6\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(8):6167, (IND):6168, (192):6169\nTOTAL: 3\n\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 34\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):4772, (IND):4773, (16):4774, (32):4775, (48):4776, (64):4777, (80):4778, (96):4779, (112):4780, (128):4781, (144):4782, (160):4783, (176):4784, (192):4785, (208):4786, (224):4787, (240):4788\nTOTAL: 17\n\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 2\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\nSize of extra inode fields: 32\nBLOCKS:\n(0):6166\nTOTAL: 1\n\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": [
+        "sparse.bin"
+      ]
+    },
+    "ext4-1k.img.xz": {
+      "archive_sha256": "ba1cce7530ca3d48480b00c0947d138e4b0ecc83db4fcfb2125808093404aaf9",
+      "image_sha256": "31a790c5dc676ba244e2d30c5b086f73a91bc3818b15f0f2fa06f3b1f0ba1978",
+      "image_bytes": 33554432,
+      "block_size": 1024,
+      "format": "ext4",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        },
+        "[SYS]/Journal": {
+          "bytes": 4194304,
+          "sha256": "60646e9e5f621b50e79695c83f23d388208c06fe6d66705aa0e8ebca907456fd"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir",
+        "[SYS]"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2736\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0x55ce3c3a\nEXTENTS:\n(0-1367):2346-3713\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 36\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0xb2663f35\nEXTENTS:\n(8):3717, (96-111[u]):3805-3820, (192):3718\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 34\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0xd1bda44d\nEXTENTS:\n(ETB0):2334, (0):2329, (16):2330, (32):2331, (48):2332, (64):2333, (80):2335, (96):2336, (112):2337, (128):2338, (144):2339, (160):2340, (176):2341, (192):2342, (208):2343, (224):2344, (240):2345\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 2\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0x77d60daf\nEXTENTS:\n(0):3716\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": []
+    },
+    "ext4-4k.img.xz": {
+      "archive_sha256": "d0b70410d83035a24a88fbc4eba8f040e98b6c7abb32921be394782809094d1f",
+      "image_sha256": "adc67c76e73fa1608584b6303930c8e4c8420b55fd87eb78b1cd3a8bc835ede8",
+      "image_bytes": 33554432,
+      "block_size": 4096,
+      "format": "ext4",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        },
+        "[SYS]/Journal": {
+          "bytes": 4194304,
+          "sha256": "75da922faaa2998ab144cf191800c4cf840f157fb38bcd4cc71bdf1122d59d92"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir",
+        "[SYS]"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2736\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0x7d4e3d60\nEXTENTS:\n(0-341):1567-1908\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 144\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0xfcfcfd96\nEXTENTS:\n(2):1912, (48):1913, (96-111[u]):1961-1976\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 136\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0xf337bdd8\nEXTENTS:\n(ETB0):1555, (0):1550, (4):1551, (8):1552, (12):1553, (16):1554, (20):1556, (24):1557, (28):1558, (32):1559, (36):1560, (40):1561, (44):1562, (48):1563, (52):1564, (56):1565, (60):1566\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 8\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac879:00000000 -- Fri Oct 23 10:37:45 2026\nSize of extra inode fields: 32\nInode checksum: 0x00cd70e8\nEXTENTS:\n(0):1911\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": []
+    },
+    "ext2-rev0-1k.img.xz": {
+      "archive_sha256": "797eb9ef6896e32b8c497c77e1fb9d5e224756299baa5bca16d648fbec23ce37",
+      "image_sha256": "8977008480722e094c278a3a7cea0c980edb4ef46acd83603f9bd499e91264b3",
+      "image_bytes": 33554432,
+      "block_size": 1024,
+      "format": "ext2",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000\nUser:  1000   Group:  1000   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2750\nFragment:  Address: 0    Number: 0    Size: 0\nctime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\natime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\nmtime: 0x5f5e1000 -- Sun Sep 13 20:26:40 2020\nBLOCKS:\n(0-11):292-303, (IND):304, (12-267):305-560, (DIND):561, (IND):562, (268-523):563-818, (IND):819, (524-779):820-1075, (IND):1076, (780-1035):1077-1332, (IND):1333, (1036-1291):1334-1589, (IND):1590, (1292-1367):1591-1666\nTOTAL: 1375\n\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000\nUser:  1000   Group:  1000   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 6\nFragment:  Address: 0    Number: 0    Size: 0\nctime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\natime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\nmtime: 0x5f5e1000 -- Sun Sep 13 20:26:40 2020\nBLOCKS:\n(8):1670, (IND):1671, (192):1672\nTOTAL: 3\n\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000\nUser:  1000   Group:  1000   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 34\nFragment:  Address: 0    Number: 0    Size: 0\nctime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\natime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\nmtime: 0x5f5e1000 -- Sun Sep 13 20:26:40 2020\nBLOCKS:\n(0):275, (IND):276, (16):277, (32):278, (48):279, (64):280, (80):281, (96):282, (112):283, (128):284, (144):285, (160):286, (176):287, (192):288, (208):289, (224):290, (240):291\nTOTAL: 17\n\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x0\nGeneration: 0    Version: 0x00000000\nUser:  1000   Group:  1000   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 2\nFragment:  Address: 0    Number: 0    Size: 0\nctime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\natime: 0x6adac878 -- Fri Oct 23 10:37:44 2026\nmtime: 0x5f5e1000 -- Sun Sep 13 20:26:40 2020\nBLOCKS:\n(0):1669\nTOTAL: 1\n\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": [
+        "sparse.bin"
+      ]
+    },
+    "ext4-gdt-1k.img.xz": {
+      "archive_sha256": "37013b9df352bcddb316ef6d5d92118cfbc35c09c597c90c2c8c8560c4e59f58",
+      "image_sha256": "ac9e1ffba4d0a6e26bc8be1bd63f1b98bec476f1ecbe3d336892627e94f1cbad",
+      "image_bytes": 33554432,
+      "block_size": 1024,
+      "format": "ext4",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        },
+        "[SYS]/Journal": {
+          "bytes": 4194304,
+          "sha256": "60646e9e5f621b50e79695c83f23d388208c06fe6d66705aa0e8ebca907456fd"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir",
+        "[SYS]"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2736\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nEXTENTS:\n(0-1367):2218-3585\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 36\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nEXTENTS:\n(8):3589, (96-111[u]):3677-3692, (192):3590\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 34\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nEXTENTS:\n(ETB0):2206, (0):2201, (16):2202, (32):2203, (48):2204, (64):2205, (80):2207, (96):2208, (112):2209, (128):2210, (144):2211, (160):2212, (176):2213, (192):2214, (208):2215, (224):2216, (240):2217\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 2\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nEXTENTS:\n(0):3588\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": []
+    },
+    "ext4-seed-4k.img.xz": {
+      "archive_sha256": "da883c7b9aeacb26aff36bf061a949a2ee1f0c667105ecaee8b7b4fbdb981808",
+      "image_sha256": "1b5e0a5b2ebdcb68bc77b9d6313ed0fe65d55965105c35cef986d1c297751094",
+      "image_bytes": 33554432,
+      "block_size": 4096,
+      "format": "ext4",
+      "files": {
+        "sparse.bin": {
+          "bytes": 2097152,
+          "sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7"
+        },
+        "islands.bin": {
+          "bytes": 262144,
+          "sha256": "00baa3b8aaeaab53568ca0cdc0f155b08b6a90f1238b47077b0e658b4026562a"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "Unicode-文件-U0001f680.txt": {
+          "bytes": 27,
+          "sha256": "fbf9e661a8f854995e15cbba4337749032fbdc50f984a1af6ab0837038c2dae3"
+        },
+        "large.bin": {
+          "bytes": 1400000,
+          "sha256": "72fb0faa9fdabe0f34a32eb17934d876860972a4a445f44c41948f2e2d6d331a"
+        },
+        "nested/readme.txt": {
+          "bytes": 23,
+          "sha256": "38887b394b74147396cadc6cb8e456f9fdebf293f8b3e48291544c650ef89299"
+        },
+        "[SYS]/Journal": {
+          "bytes": 4194304,
+          "sha256": "75da922faaa2998ab144cf191800c4cf840f157fb38bcd4cc71bdf1122d59d92"
+        }
+      },
+      "directories": [
+        "lost+found",
+        "nested",
+        "nested/empty-dir",
+        "[SYS]"
+      ],
+      "debugfs_stat": {
+        "large.bin": "Inode: 15   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 1400000\nFile ACL: 0\nLinks: 1   Blockcount: 2736\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nInode checksum: 0x02251930\nEXTENTS:\n(0-341):1567-1908\n",
+        "sparse.bin": "Inode: 19   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 2097152\nFile ACL: 0\nLinks: 1   Blockcount: 144\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nInode checksum: 0x8397d9c6\nEXTENTS:\n(2):1912, (48):1913, (96-111[u]):1961-1976\n",
+        "islands.bin": "Inode: 14   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 262144\nFile ACL: 0\nLinks: 1   Blockcount: 136\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nInode checksum: 0x8c5c9988\nEXTENTS:\n(ETB0):1555, (0):1550, (4):1551, (8):1552, (12):1553, (16):1554, (20):1556, (24):1557, (28):1558, (32):1559, (36):1560, (40):1561, (44):1562, (48):1563, (52):1564, (56):1565, (60):1566\n",
+        "nested/readme.txt": "Inode: 18   Type: regular    Mode:  0644   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:  1000   Group:  1000   Project:     0   Size: 23\nFile ACL: 0\nLinks: 1   Blockcount: 8\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n atime: 0x6adac878:00000000 -- Fri Oct 23 10:37:44 2026\n mtime: 0x5f5e1000:00000000 -- Sun Sep 13 20:26:40 2020\ncrtime: 0x6adac87a:00000000 -- Fri Oct 23 10:37:46 2026\nSize of extra inode fields: 32\nInode checksum: 0x7fa654b8\nEXTENTS:\n(0):1911\n"
+      },
+      "debugfs_sparse_sha256": "d359a6344a655500bad2d4995af30202f4d671d5102ca2e5bb599f9d3ae97ca7",
+      "reference_unsupported": []
+    }
+  }
+}

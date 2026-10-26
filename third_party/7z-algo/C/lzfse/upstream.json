@@ -1,0 +1,39 @@
+{
+  "repository": "https://github.com/lzfse/lzfse",
+  "commit": "e634ca58b4821d9f3d560cdc6df5dec02ffc93fd",
+  "archive_sha256": "ca98aa6644d44500e3315858daa747ce15bd06d49e3edb12a5458e5525e8ebdb",
+  "files": {
+    "LICENSE": {
+      "upstream_sha256": "2a20082c2219edbbdb2e862a0566ba4f762a564ade7c04b09250ae4464bc4b32",
+      "vendor_sha256": "2a20082c2219edbbdb2e862a0566ba4f762a564ade7c04b09250ae4464bc4b32"
+    },
+    "lzfse_decode_base.c": {
+      "upstream_sha256": "721b4061e4e655f0940b7cabcf506356c152716526e630981caf0e708d2f73d9",
+      "vendor_sha256": "9768aacc969973b30b6d4f69c4bad43986967cb2e33c69dfcf31218994bb0806"
+    },
+    "lzfse_fse.c": {
+      "upstream_sha256": "a97e309975487af269456a4e87ef516aedaf82ce469e37971fd5676f9cd5956b",
+      "vendor_sha256": "b12cfd14b1135a244b289996dd74ac2d404ffc2abe89bb97a20a3d653197e78f"
+    },
+    "lzfse_fse.h": {
+      "upstream_sha256": "4e5c2228a4bb5e5f3faf4639d5688bc7caa5cf0c0f3a971ada4fbe3631f3a533",
+      "vendor_sha256": "2c139116cb454788b96286a849c6ecdc2605ec6d37a8e6d3cc205e14b71824e8"
+    },
+    "lzfse_internal.h": {
+      "upstream_sha256": "d08dc29d5440775de279d36783729131329df10cffd43ec6eff7dcfceef9f570",
+      "vendor_sha256": "b84fdabccfd97b71c9daceff7d4ef96388d29abfd3675633076d25b834c90ff7"
+    },
+    "lzfse_tunables.h": {
+      "upstream_sha256": "99d435ca45b32ba0cc273a2862ba714762610513eed469bc590bb092ea476b36",
+      "vendor_sha256": "99d435ca45b32ba0cc273a2862ba714762610513eed469bc590bb092ea476b36"
+    },
+    "lzvn_decode_base.c": {
+      "upstream_sha256": "434647c83d4f3ed95c11465c5a3ec46f992ec94843928138039ea40be623957d",
+      "vendor_sha256": "c301567b847ecd54f091e79365032338bee75c70e34634a24b1d8f80f315e9d4"
+    },
+    "lzvn_decode_base.h": {
+      "upstream_sha256": "d4c13bbf13b3616c1b1472e80b117857f1339a29a48006e5aad450bcd6204c09",
+      "vendor_sha256": "d4c13bbf13b3616c1b1472e80b117857f1339a29a48006e5aad450bcd6204c09"
+    }
+  }
+}

@@ -1,0 +1,538 @@
+#include "lib7z/core/ArchiveRegistry.h"
+#include "lib7z/io/FileStream.h"
+#include "lib7z/mlib7z.hpp"
+#include "lib7z/time/FileTime.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <limits>
+#include <new>
+#include <random>
+#include <set>
+#include <system_error>
+
+#ifndef _WIN32
+    #include <sys/stat.h>
+#endif
+
+namespace mlib7z {
+namespace {
+namespace fs = std::filesystem;
+
+auto lower(std::string value) -> std::string {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return value;
+}
+
+auto isSingleStream(const std::string& name) -> bool {
+    return name == "gzip" || name == "gz" || name == "bzip2" || name == "bz2" || name == "xz" || name == "zstd" ||
+           name == "z";
+}
+
+struct InputFile {
+    fs::path path;
+    std::string name;
+    bool isDir = false;
+};
+
+class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
+    const std::vector<InputFile>& _files;
+
+  public:
+    explicit UpdateCallback(const std::vector<InputFile>& files) : _files(files) {}
+
+    auto getUpdateItemInfo(lib7z::UInt32 index, lib7z::Int32* newData, lib7z::Int32* newProps, lib7z::UInt32* oldIndex)
+        -> VoidResult override {
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+        *newData = *newProps = 1;
+        *oldIndex = std::numeric_limits<lib7z::UInt32>::max();
+        return {};
+    }
+
+    auto getStream(lib7z::UInt32 index, std::unique_ptr<lib7z::io::SequentialReader>* input) -> VoidResult override {
+        input->reset();
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+        if (_files[index].isDir)
+            return {};
+        auto stream = std::make_unique<lib7z::io::FileInStream>();
+        Z7_TRY(stream->open(_files[index].path.u8string().c_str()));
+        *input = std::move(stream);
+        return {};
+    }
+
+    auto getArchiveName(lib7z::UInt32 index, std::string* name) -> VoidResult override {
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+        *name = _files[index].name;
+        return {};
+    }
+
+    auto getArchiveMTime(lib7z::UInt32 index, lib7z::FileTime* modified) -> VoidResult override {
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+#ifdef _WIN32
+        const HANDLE file = CreateFileW(_files[index].path.c_str(), FILE_READ_ATTRIBUTES,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return ErrorCode::ReadError;
+        FILETIME stamp{};
+        const BOOL success = GetFileTime(file, nullptr, nullptr, &stamp);
+        CloseHandle(file);
+        if (!success)
+            return ErrorCode::ReadError;
+        const auto converted =
+            lib7z::time::fromNtfs((static_cast<lib7z::UInt64>(stamp.dwHighDateTime) << 32) | stamp.dwLowDateTime);
+        if (!converted)
+            return ErrorCode::ReadError;
+        *modified = *converted;
+#else
+        struct stat info{};
+        if (::stat(_files[index].path.c_str(), &info) != 0)
+            return ErrorCode::ReadError;
+        std::tm utc{};
+        if (!gmtime_r(&info.st_mtime, &utc))
+            return ErrorCode::ReadError;
+    #if defined(__APPLE__)
+        const auto nanos = info.st_mtimespec.tv_nsec;
+    #else
+        const auto nanos = info.st_mtim.tv_nsec;
+    #endif
+        *modified =
+            lib7z::FileTime{static_cast<lib7z::UInt32>(utc.tm_year + 1900), static_cast<lib7z::Byte>(utc.tm_mon + 1),
+                            static_cast<lib7z::Byte>(utc.tm_mday),          static_cast<lib7z::Byte>(utc.tm_hour),
+                            static_cast<lib7z::Byte>(utc.tm_min),           static_cast<lib7z::Byte>(utc.tm_sec),
+                            static_cast<lib7z::UInt32>(nanos / 100)};
+#endif
+        return {};
+    }
+
+    auto setOperationResult(lib7z::Int32 result) -> VoidResult override {
+        return result == 0 ? VoidResult{} : VoidResult{ErrorCode::DataError};
+    }
+};
+
+auto normalizeName(std::string name) -> std::string {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    while (!name.empty() && name.back() == '/')
+        name.pop_back();
+    return name;
+}
+
+auto validEntryName(const std::string& name) -> bool {
+    if (name.empty() || name.find('\0') != std::string::npos || name.find(':') != std::string::npos ||
+        name.find_first_of("*?") != std::string::npos)
+        return false;
+    const auto path = fs::u8path(name);
+    if (path.has_root_path())
+        return false;
+    for (const auto& part : path)
+        if (part == ".." || part == ".")
+            return false;
+    return true;
+}
+
+auto canonicalName(const std::string& name) -> std::string {
+    return fs::u8path(name).lexically_normal().generic_u8string();
+}
+
+// Use Windows' ordinal Unicode comparison, including non-ASCII filenames.
+struct NameLess {
+    auto operator()(const std::string& left, const std::string& right) const -> bool {
+#ifdef _WIN32
+        const auto a = fs::u8path(left).wstring(), b = fs::u8path(right).wstring();
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+#else
+        return left < right;
+#endif
+    }
+};
+
+auto wildcardMatch(const std::string& name, const std::string& pattern) -> bool {
+    size_t n = 0, p = 0, star = std::string::npos, retry = 0;
+    while (n < name.size()) {
+        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) {
+            ++n;
+            ++p;
+        } else if (p < pattern.size() && pattern[p] == '*') {
+            star = p++;
+            retry = n;
+        } else if (star != std::string::npos) {
+            p = star + 1;
+            n = ++retry;
+        } else
+            return false;
+    }
+    while (p < pattern.size() && pattern[p] == '*')
+        ++p;
+    return p == pattern.size();
+}
+
+auto matches(const std::string& name, const std::string& pattern) -> bool {
+    if (name == pattern || name.rfind(pattern + "/", 0) == 0)
+        return true;
+    if (pattern.find_first_of("*?") == std::string::npos)
+        return false;
+    if (wildcardMatch(name, pattern))
+        return true;
+    if (pattern.find('/') == std::string::npos) {
+        const auto slash = name.rfind('/');
+        return wildcardMatch(slash == std::string::npos ? name : name.substr(slash + 1), pattern);
+    }
+    return false;
+}
+
+class UpdateWorkspace {
+    fs::path _path;
+
+  public:
+    UpdateWorkspace() = default;
+    UpdateWorkspace(const UpdateWorkspace&) = delete;
+    auto operator=(const UpdateWorkspace&) -> UpdateWorkspace& = delete;
+    ~UpdateWorkspace() {
+        std::error_code ignored;
+        if (!_path.empty())
+            fs::remove_all(_path, ignored);
+    }
+    auto create(const fs::path& parent) -> VoidResult {
+        static std::atomic<lib7z::UInt64> sequence{0};
+        std::random_device random;
+        for (unsigned attempt = 0; attempt < 64; ++attempt) {
+            auto candidate =
+                parent / (".mlib7z-update-" + std::to_string(random()) + "-" + std::to_string(sequence.fetch_add(1)));
+            std::error_code error;
+            if (fs::create_directory(candidate, error)) {
+                _path = std::move(candidate);
+#ifndef _WIN32
+                fs::permissions(_path, fs::perms::owner_all, fs::perm_options::replace, error);
+                if (error)
+                    return ErrorCode::WriteError;
+#endif
+                return {};
+            }
+            if (error && error != std::errc::file_exists)
+                return ErrorCode::WriteError;
+        }
+        return ErrorCode::WriteError;
+    }
+    auto path() const -> const fs::path& { return _path; }
+};
+
+// Every public result-returning entry point translates allocation and I/O exceptions.
+template <class Action>
+auto guarded(Action&& action) -> VoidResult {
+    try {
+        return action();
+    } catch (const std::bad_alloc&) { return ErrorCode::OutOfMemory; } catch (const fs::filesystem_error&) {
+        return ErrorCode::ReadError;
+    } catch (...) { return ErrorCode::Fail; }
+}
+} // namespace
+
+struct ArchiveTransaction::Impl {
+    enum class Kind { Add, Delete, Rename };
+    struct Operation {
+        Kind kind;
+        fs::path source;
+        std::string name, destination;
+    };
+    fs::path archivePath;
+    CreateOptions options;
+    std::vector<Operation> operations;
+    ErrorCode pendingError = ErrorCode::Ok;
+    bool finished = false;
+
+    Impl(const fs::path& path, const CreateOptions& opts) : archivePath(path), options(opts) {}
+
+    auto queue(Kind kind, const fs::path& source, const std::string& name, const std::string& destination = "")
+        -> VoidResult {
+        if (finished)
+            return ErrorCode::InvalidArg;
+        if (pendingError != ErrorCode::Ok)
+            return pendingError;
+        auto result = guarded([&]() -> VoidResult {
+            auto normalized = normalizeName(name), renamed = normalizeName(destination);
+            auto checked = normalized;
+            if (kind == Kind::Delete) {
+                std::replace(checked.begin(), checked.end(), '*', '_');
+                std::replace(checked.begin(), checked.end(), '?', '_');
+            }
+            if (!validEntryName(checked) || (kind == Kind::Rename && !validEntryName(renamed)))
+                return ErrorCode::InvalidArg;
+            if (kind == Kind::Add && source.empty())
+                return ErrorCode::InvalidArg;
+            operations.push_back({kind, source, canonicalName(normalized),
+                                  kind == Kind::Rename ? canonicalName(renamed) : std::string{}});
+            return {};
+        });
+        if (!result)
+            pendingError = result.error();
+        return result;
+    }
+
+    auto execute() -> VoidResult {
+        if (pendingError != ErrorCode::Ok)
+            return pendingError;
+        if (archivePath.empty() || options.compressionLevel < -1 || options.compressionLevel > 9)
+            return ErrorCode::InvalidArg;
+
+        const auto target = fs::absolute(archivePath).lexically_normal();
+        auto& registry = lib7z::core::ArchiveRegistry::instance();
+        const lib7z::core::ArchiveHandlerEntry* entry = nullptr;
+        if (options.format.empty()) {
+            auto extension = lower(target.extension().u8string());
+            if (!extension.empty())
+                extension.erase(0, 1);
+            entry = registry.findWriterByExtension(extension);
+        } else {
+            auto format = lower(options.format);
+            if (format == "gz")
+                format = "gzip";
+            if (format == "bz2")
+                format = "bzip2";
+            for (size_t i = 0; i < registry.formatCount(); ++i) {
+                if (lower(registry.formatInfo(i).name) == format) {
+                    entry = registry.findByName(registry.formatInfo(i).name);
+                    break;
+                }
+            }
+        }
+        if (!entry || !entry->createWriter)
+            return ErrorCode::Unsupported;
+        const auto format = lower(entry->info.name);
+        const bool existing = fs::exists(target);
+        if (existing && (format == "rpm" || format == "apm" || format == "swf" || format == "swfc" ||
+                         format == "macho" || format == "mub"))
+            return ErrorCode::Unsupported;
+        const bool seven = format == "7z", zip = format == "zip";
+        if ((!options.method.empty() && !seven && !zip) || (options.solid && !seven) ||
+            (options.headerEncryption && !seven) || (options.encryptionMethod && !zip) ||
+            (options.encryptionMethod && options.password.empty()) || (!options.password.empty() && !seven && !zip))
+            return ErrorCode::InvalidArg;
+
+        UpdateWorkspace workspace;
+        auto writer = entry->createWriter();
+        if (!writer)
+            return ErrorCode::Unsupported;
+        std::unique_ptr<Archive> archive;
+        bool hiddenNames = false;
+        if (existing) {
+            // Probe metadata before supplying the password to preserve 7z HE.
+            auto opened = Archive::openLocked(target, entry->info.name);
+            if (!opened)
+                return opened.error();
+            archive = std::move(*opened);
+            hiddenNames = archive->isHeaderEncrypted();
+            if (hiddenNames) {
+                if (options.password.empty())
+                    return ErrorCode::PasswordRequired;
+                Z7_TRY(archive->unlock(options.password));
+            } else if (!options.password.empty()) {
+                archive.reset();
+                opened = Archive::open(target, options.password, entry->info.name);
+                if (!opened)
+                    return opened.error();
+                archive = std::move(*opened);
+            }
+        } else {
+            const auto add = std::find_if(operations.begin(), operations.end(),
+                                          [](const Operation& op) { return op.kind == Kind::Add; });
+            if (add == operations.end())
+                return ErrorCode::FileNotFound;
+        }
+
+        std::vector<std::string> names{"password"};
+        std::vector<lib7z::PropertyValue> values{options.password};
+        if (options.compressionLevel >= 0) {
+            names.emplace_back("mx");
+            values.emplace_back(static_cast<lib7z::UInt32>(options.compressionLevel));
+        }
+        if (!options.method.empty()) {
+            names.emplace_back("method");
+            values.emplace_back(options.method);
+        }
+        if (options.solid) {
+            names.emplace_back("solid");
+            values.emplace_back(*options.solid);
+        }
+        if (options.encryptionMethod) {
+            names.emplace_back("encryption");
+            values.emplace_back(*options.encryptionMethod);
+        }
+        if (hiddenNames || options.headerEncryption) {
+            names.emplace_back("he");
+            values.emplace_back(options.headerEncryption.value_or(hiddenNames));
+        }
+        Z7_TRY(writer->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
+
+        Z7_TRY(workspace.create(target.parent_path()));
+        const auto extracted = workspace.path() / "contents";
+        std::vector<InputFile> files;
+        if (archive) {
+            // Validate original names before extraction can merge filesystem aliases.
+            std::set<std::string, NameLess> originals;
+            for (size_t i = 0; i < archive->count(); ++i) {
+                auto item = archive->item(i);
+                if (!item)
+                    return item.error();
+                auto original = normalizeName(item->name);
+                if (!validEntryName(original))
+                    return ErrorCode::InvalidArg;
+                original = canonicalName(original);
+                if (!originals.insert(original).second)
+                    return ErrorCode::InvalidArg;
+                std::string name = original;
+                bool deleted = false, renamed = false;
+                for (const auto& op : operations) {
+                    if (op.kind == Kind::Delete && matches(original, op.name)) {
+                        deleted = true;
+                        break;
+                    }
+                    if (op.kind == Kind::Rename && !renamed &&
+                        (original == op.name || original.rfind(op.name + "/", 0) == 0)) {
+                        name = op.destination + original.substr(op.name.size());
+                        renamed = true;
+                    }
+                }
+                if (deleted)
+                    continue;
+                if (!validEntryName(name))
+                    return ErrorCode::InvalidArg;
+                files.push_back({extracted / fs::u8path(original), canonicalName(name), item->isDir});
+            }
+            Z7_TRY(archive->extractAll(extracted));
+        }
+        // Check rename collisions before additions can replace existing files.
+        std::set<std::string, NameLess> destinations;
+        for (const auto& file : files)
+            if (!destinations.insert(file.name).second)
+                return ErrorCode::InvalidArg;
+        const NameLess less;
+        for (const auto& op : operations) {
+            if (op.kind != Kind::Add)
+                continue;
+            const auto source = fs::absolute(op.source).lexically_normal();
+            if (!fs::exists(source))
+                return ErrorCode::FileNotFound;
+            const bool directory = fs::is_directory(source);
+            if (!directory && !fs::is_regular_file(source))
+                return ErrorCode::InvalidArg;
+            const auto found = std::find_if(files.begin(), files.end(), [&](const InputFile& file) {
+                return !less(file.name, op.name) && !less(op.name, file.name);
+            });
+            if (found == files.end())
+                files.push_back({source, op.name, directory});
+            else
+                *found = {source, op.name, directory};
+        }
+        // A regular file may not also be a parent directory of another entry.
+        std::set<std::string, NameLess> regularFiles;
+        destinations.clear();
+        for (const auto& file : files) {
+            if (!destinations.insert(file.name).second)
+                return ErrorCode::InvalidArg;
+            if (!file.isDir)
+                regularFiles.insert(file.name);
+        }
+        for (const auto& file : files) {
+            for (auto parent = fs::u8path(file.name).parent_path(); !parent.empty(); parent = parent.parent_path())
+                if (regularFiles.count(parent.generic_u8string()))
+                    return ErrorCode::InvalidArg;
+        }
+        if (files.size() > std::numeric_limits<lib7z::UInt32>::max())
+            return ErrorCode::InvalidArg;
+        if (isSingleStream(format) && (files.size() != 1 || files.front().isDir))
+            return ErrorCode::InvalidArg;
+
+        const auto staged = workspace.path() / "archive.tmp";
+        auto output = std::make_unique<lib7z::io::FileOutStream>();
+        Z7_TRY(output->createNew(staged.u8string().c_str()));
+        UpdateCallback callback(files);
+        Z7_TRY(writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback));
+        // Release readers, writers and their streams before the atomic move.
+        writer.reset();
+        archive.reset();
+#ifdef _WIN32
+        if (!MoveFileExW(staged.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return ErrorCode::WriteError;
+#else
+        std::error_code error;
+        fs::rename(staged, target, error);
+        if (error)
+            return ErrorCode::WriteError;
+#endif
+        return {};
+    }
+};
+
+ArchiveTransaction::ArchiveTransaction(const fs::path& archivePath, const CreateOptions& options)
+    : _impl(std::make_unique<Impl>(archivePath, options)) {}
+ArchiveTransaction::~ArchiveTransaction() = default;
+ArchiveTransaction::ArchiveTransaction(ArchiveTransaction&&) noexcept = default;
+auto ArchiveTransaction::operator=(ArchiveTransaction&&) noexcept -> ArchiveTransaction& = default;
+
+auto ArchiveTransaction::addFile(const fs::path& sourcePath, const std::string& entryName) -> VoidResult {
+    if (!_impl)
+        return ErrorCode::InvalidArg;
+    auto result = guarded([&]() -> VoidResult {
+        return _impl->queue(Impl::Kind::Add, sourcePath,
+                            entryName.empty() ? sourcePath.filename().u8string() : entryName);
+    });
+    if (!result)
+        _impl->pendingError = result.error();
+    return result;
+}
+
+auto ArchiveTransaction::remove(const std::string& pattern) -> VoidResult {
+    return _impl ? _impl->queue(Impl::Kind::Delete, {}, pattern) : VoidResult{ErrorCode::InvalidArg};
+}
+
+auto ArchiveTransaction::rename(const std::string& oldName, const std::string& newName) -> VoidResult {
+    return _impl ? _impl->queue(Impl::Kind::Rename, {}, oldName, newName) : VoidResult{ErrorCode::InvalidArg};
+}
+
+auto ArchiveTransaction::commit() -> VoidResult {
+    if (!_impl || _impl->finished)
+        return ErrorCode::InvalidArg;
+    _impl->finished = true;
+    return guarded([&] { return _impl->execute(); });
+}
+
+void ArchiveTransaction::abort() {
+    _impl.reset();
+}
+
+auto Archive::addFiles(const fs::path& archivePath, const std::vector<std::pair<fs::path, std::string>>& items,
+                       const CreateOptions& options) -> VoidResult {
+    return guarded([&]() -> VoidResult {
+        ArchiveTransaction transaction(archivePath, options);
+        for (const auto& item : items)
+            Z7_TRY(transaction.addFile(item.first, item.second));
+        return transaction.commit();
+    });
+}
+
+auto Archive::removeFiles(const fs::path& archivePath, const std::vector<std::string>& patterns,
+                          const CreateOptions& options) -> VoidResult {
+    return guarded([&]() -> VoidResult {
+        ArchiveTransaction transaction(archivePath, options);
+        for (const auto& pattern : patterns)
+            Z7_TRY(transaction.remove(pattern));
+        return transaction.commit();
+    });
+}
+
+auto Archive::renameFiles(const fs::path& archivePath, const std::vector<std::pair<std::string, std::string>>& renames,
+                          const CreateOptions& options) -> VoidResult {
+    return guarded([&]() -> VoidResult {
+        ArchiveTransaction transaction(archivePath, options);
+        for (const auto& rename : renames)
+            Z7_TRY(transaction.rename(rename.first, rename.second));
+        return transaction.commit();
+    });
+}
+} // namespace mlib7z

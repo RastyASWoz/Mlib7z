@@ -1,0 +1,102 @@
+{
+  "reference_sha256": "2bff20bd679d45166b8c2d039044a4ca16189e6d69ff9c82345b4c1306986ec4",
+  "archives": {
+    "test_7z.7z": {
+      "sha256": "dee429cca0f322d5fd2ca1a9038c07ad9cb03a2b572c96aed81d9e2a8c2719f8",
+      "files": {
+        "test/corpus/input/WIFI/mtkwecx.cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        },
+        "test/corpus/input/WIFI/mtkwecx.inf": {
+          "bytes": 269480,
+          "sha256": "8951d3b726b5d7bb4964a86b8738afe324d054f6097fc874396dfa7a39e461ed"
+        }
+      }
+    },
+    "test_7z_was_zip.7z": {
+      "sha256": "985182cca940899768a970621117c63c871e347f27ebfd946e3b727e17122113",
+      "files": {
+        "input/WIFI/mtkwecx.cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        },
+        "input/WIFI/mtkwecx.inf": {
+          "bytes": 269480,
+          "sha256": "8951d3b726b5d7bb4964a86b8738afe324d054f6097fc874396dfa7a39e461ed"
+        }
+      }
+    },
+    "test_bz2_cat.bz2": {
+      "sha256": "68b98d87f8136abd261beab535cfe064d8a288b9ab521bdd6cfea3b602a6844f",
+      "files": {
+        "test_bz2_cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        }
+      }
+    },
+    "test_gz_cat.gz": {
+      "sha256": "4b19f1e5192a00a0186e820cb505ebd2cc54c8144f7b80724e127e19713dd970",
+      "files": {
+        "mtkwecx.cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        }
+      }
+    },
+    "test_gz_inf.gz": {
+      "sha256": "52dfb037c53b48bcda840bc897b7ad59c90952745b1f1c41fba39340d0f640c7",
+      "files": {
+        "mtkwecx.inf": {
+          "bytes": 269480,
+          "sha256": "8951d3b726b5d7bb4964a86b8738afe324d054f6097fc874396dfa7a39e461ed"
+        }
+      }
+    },
+    "test_simple.bz2": {
+      "sha256": "3af583d768ccdd39a0a9188237d568f8357379e5d4cb71f098eab179ea375abd",
+      "files": {
+        "test_simple": {
+          "bytes": 53,
+          "sha256": "2e0cf244215725cc96a2b26cee14ed5896016c325d5eaab15f7c498fd65a3c70"
+        }
+      }
+    },
+    "test_tar.tar": {
+      "sha256": "810a143df0ef3f591f96f8e4880470007730ff1ef6a23ba8ae7191ae12b741b0",
+      "files": {
+        "input/WIFI/mtkwecx.cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        },
+        "input/WIFI/mtkwecx.inf": {
+          "bytes": 269480,
+          "sha256": "8951d3b726b5d7bb4964a86b8738afe324d054f6097fc874396dfa7a39e461ed"
+        }
+      }
+    },
+    "test_xz_cat.xz": {
+      "sha256": "a2844e1da0ab010b2fcb02887be8eefb1f320a2cfc9ccb588dd283b94c6b3935",
+      "files": {
+        "test_xz_cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        }
+      }
+    },
+    "test_zip.zip": {
+      "sha256": "985182cca940899768a970621117c63c871e347f27ebfd946e3b727e17122113",
+      "files": {
+        "input/WIFI/mtkwecx.cat": {
+          "bytes": 17016,
+          "sha256": "7d59756b69088852056ca20a90be438e66de41d7d2c402207732234b56fd23e6"
+        },
+        "input/WIFI/mtkwecx.inf": {
+          "bytes": 269480,
+          "sha256": "8951d3b726b5d7bb4964a86b8738afe324d054f6097fc874396dfa7a39e461ed"
+        }
+      }
+    }
+  }
+}

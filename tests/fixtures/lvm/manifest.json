@@ -1,0 +1,338 @@
+{
+  "cases": {
+    "linear.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "eff1b55c4b4c288be6a53bd74c93f613630cfee9e3bafcd7d954e2ce70ba57f2",
+      "native_export": true,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "linear.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "linear.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "linear.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1014,
+          "sha256": "f4adbe71e0759ec2f6b6209f3693e3a6ab09de568599d485caae3b774c5e117b",
+          "oracle": "linear.lvm.3.raw.xz"
+        }
+      }
+    },
+    "multisegment.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "6d811f9e6a9725de4fed5b8f34f80cf74880f302f1328fb5370c1a2f64f21d4b",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 24576,
+          "sha256": "6bf50d535a8a69cb75612f34cb9778b8474809e86fcb784da63e8536c25d14c3",
+          "oracle": "multisegment.lvm.0.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "multisegment.lvm.1.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1096,
+          "sha256": "8fb9e7db6e3affcc12bbfe734ab562173f11213b41e109d22aae6d09dee5203d",
+          "oracle": "multisegment.lvm.2.raw.xz"
+        }
+      }
+    },
+    "striped.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "ec237ba324648ea02c9c39c3f60dae46e60d04d3da8e354614be814ec93bf60e",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 16384,
+          "sha256": "b733e54b09ba8bddc3eeba6621ff879aff2f969f8fe530829ad869e997289e26",
+          "oracle": "striped.lvm.0.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "striped.lvm.1.raw.xz"
+        },
+        "meta.txt": {
+          "size": 914,
+          "sha256": "acc378de05234c5143fb8f0c0c29eb67d19a7a1b914a81e42cd846bd3d3c5c6b",
+          "oracle": "striped.lvm.2.raw.xz"
+        }
+      }
+    },
+    "dual-newer.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "4e8ef271a2064f90b64cd3be550177f1e88b884f620f8ae46949ffacb0d44233",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "dual-newer.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "dual-newer.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "dual-newer.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "beb9be0810a56566d827ab17167411ff8d89d330198e84727b8c0208dcb48b1b",
+          "oracle": "dual-newer.lvm.3.raw.xz"
+        }
+      }
+    },
+    "backup.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "9099ec4854a2f096a349650f8210cf425017713df58b4fc1a5f8230c5b9e23d1",
+      "native_export": false,
+      "pvck": false,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "backup.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "backup.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "backup.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "baee0fc76969e69d52c871df8eff81c9e1bb500208ba894758f6eecb7826785c",
+          "oracle": "backup.lvm.3.raw.xz"
+        }
+      }
+    },
+    "ignored.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "0f98437c498275726ce15c3ce5101e262ac876ac8d42337d202ca4a43bbd8415",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "ignored.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "ignored.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "ignored.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "baee0fc76969e69d52c871df8eff81c9e1bb500208ba894758f6eecb7826785c",
+          "oracle": "ignored.lvm.3.raw.xz"
+        }
+      }
+    },
+    "wrapped.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "791abd7baab9d859cd069534375a1d132a767e30a1c7487ba72ec3ac981696f6",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "wrapped.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "wrapped.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "wrapped.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "1f5c36dc10c93a695a557aaf365b6ef82ba7d78a792b2b01d17735790f5f2f3b",
+          "oracle": "wrapped.lvm.3.raw.xz"
+        }
+      }
+    },
+    "label0.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "f7737ff28d723c862eebeee182c77ea57933ed07b82c9be1464cd346d6a8aad3",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "label0.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "label0.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "label0.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "1f5c36dc10c93a695a557aaf365b6ef82ba7d78a792b2b01d17735790f5f2f3b",
+          "oracle": "label0.lvm.3.raw.xz"
+        }
+      }
+    },
+    "label3.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "3abdadbea9480ec588f294d7e62f6a7efb0f223323b0184634e1514a662c6592",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "label3.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "label3.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "label3.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1156,
+          "sha256": "1f5c36dc10c93a695a557aaf365b6ef82ba7d78a792b2b01d17735790f5f2f3b",
+          "oracle": "label3.lvm.3.raw.xz"
+        }
+      }
+    },
+    "empty.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "89e672bd67333aae2e138fd7420dc9255b22d7ceebe6558e78d4213e4cce6409",
+      "native_export": true,
+      "pvck": true,
+      "files": {
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "empty.lvm.0.raw.xz"
+        },
+        "meta.txt": {
+          "size": 560,
+          "sha256": "3d559e8347591f169a2257d13767a5525caf56cb6892ad722a95f3586f837ebb",
+          "oracle": "empty.lvm.1.raw.xz"
+        }
+      }
+    },
+    "custom-vg.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "48e563b2a2b887c1ab81150c8c8faa7da2f8f733c5c4e48002a2e02711a413cd",
+      "native_export": false,
+      "pvck": true,
+      "files": {
+        "alpha.img": {
+          "size": 12288,
+          "sha256": "2dea47ad6b53408dab07977096a588e85d25715b2657343022cc079aaff989a7",
+          "oracle": "custom-vg.lvm.0.raw.xz"
+        },
+        "beta.img": {
+          "size": 8192,
+          "sha256": "5d4a92f3577a4c085effd51a7c408700b80f1a98c48bed7d2505852e05d22cdb",
+          "oracle": "custom-vg.lvm.1.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 131072,
+          "sha256": "c819beff7fa520e0d31d527b8c10872c53d61d30b4b4d48c1e6cef615e3f9d6a",
+          "oracle": "custom-vg.lvm.2.raw.xz"
+        },
+        "meta.txt": {
+          "size": 1215,
+          "sha256": "e02b6d4d5568fa2fd209acc3407a7d42ed46d24d7a338a6e648e90c39d6f1ddd",
+          "oracle": "custom-vg.lvm.3.raw.xz"
+        }
+      }
+    },
+    "fat.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "ca321ee1c4afce8bb4962336d0fa0db92cedf124a72e412d96d80fe695863c9e",
+      "native_export": true,
+      "pvck": true,
+      "files": {
+        "system.img": {
+          "size": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986",
+          "oracle": "fat.lvm.0.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 1515520,
+          "sha256": "49bd1a951d854a5ff0210df748ef81a01e794a96dd88449bcb9c51d162379087",
+          "oracle": "fat.lvm.1.raw.xz"
+        },
+        "meta.txt": {
+          "size": 791,
+          "sha256": "3d0141f564f120eeb00b2cb67d17b04d50973caa951ea31e393f9f75b525f958",
+          "oracle": "fat.lvm.2.raw.xz"
+        }
+      }
+    },
+    "ext.lvm.xz": {
+      "format": "LVM",
+      "archive_sha256": "59244ca82209c7086d2fae5c2f4a8550ffd78f4847b76240861ff29f5767889b",
+      "native_export": true,
+      "pvck": true,
+      "files": {
+        "root.img": {
+          "size": 33554432,
+          "sha256": "551f2c563181e5f681f9f08c1182ff03ecaa502499daf9205105355ba5835cdb",
+          "oracle": "ext.lvm.0.raw.xz"
+        },
+        "pv_pv0.img": {
+          "size": 33587200,
+          "sha256": "c51817e238c7ad54a0231d25a3d453116cc08b30b8c6656eb3ed0d85cee99b86",
+          "oracle": "ext.lvm.1.raw.xz"
+        },
+        "meta.txt": {
+          "size": 792,
+          "sha256": "44dbc1d069294d28f6c0efc56e97635b2a866f366a7901f0e221022714c0e821",
+          "oracle": "ext.lvm.2.raw.xz"
+        }
+      }
+    }
+  }
+}

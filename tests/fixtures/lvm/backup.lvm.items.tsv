@@ -1,0 +1,4 @@
+alpha.img	backup.lvm.0.raw.xz
+beta.img	backup.lvm.1.raw.xz
+pv_pv0.img	backup.lvm.2.raw.xz
+meta.txt	backup.lvm.3.raw.xz

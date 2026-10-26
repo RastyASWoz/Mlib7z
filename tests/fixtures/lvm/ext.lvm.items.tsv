@@ -1,0 +1,3 @@
+root.img	ext.lvm.0.raw.xz
+pv_pv0.img	ext.lvm.1.raw.xz
+meta.txt	ext.lvm.2.raw.xz

@@ -1,0 +1,31 @@
+{
+  "generator": "3.14.4 (tags/v3.14.4:23116f9, Apr  7 2026, 14:10:54) [MSC v.1944 64 bit (AMD64)]",
+  "implementation": "Python standard library compression.zstd",
+  "cases": {
+    "empty.zst": {
+      "archive_sha256": "f96deff1816083fdff8bc3e46c3fe6ca46a6bb49f4d5a00627616c13237a512c",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "repeated.zst": {
+      "archive_sha256": "5b9652dee29c2e29abcd5f803295554282ba5d57ae3c5221db35a206cda2fba3",
+      "bytes": 2040000,
+      "sha256": "29c1f68f7fbe7f2b44cbb4faadef05d21d3b9a70cd0430b62f68e6aac97f47ca"
+    },
+    "raw.zst": {
+      "archive_sha256": "4671edf899a4763e6af9b4c6d639e0281cb35f412a1b48567b1c92ebaeffddc0",
+      "bytes": 270007,
+      "sha256": "a6b24d923cc7cf449e310880fbe6d2a40621b5d2203e6eb36d1030d497a8fefa"
+    },
+    "concatenated.zst": {
+      "archive_sha256": "6f09adcd6d95b8e5c7eea59d034821ba59b49c1edbab8793a497d6b695031db8",
+      "bytes": 2310007,
+      "sha256": "cb9e71ab7416e7cd98b124737ff3c68de2b2fa647738231dca9a8fab815437db"
+    },
+    "skippable.zst": {
+      "archive_sha256": "785003d7f538a6d89f3ef614d1ef860b69c4388a829d7b7fa55dc203d123c421",
+      "bytes": 2040000,
+      "sha256": "29c1f68f7fbe7f2b44cbb4faadef05d21d3b9a70cd0430b62f68e6aac97f47ca"
+    }
+  }
+}

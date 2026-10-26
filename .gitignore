@@ -1,0 +1,49 @@
+# Build directories and generator artifacts
+build/
+build-*/
+bin/
+lib/
+out/
+CMakeFiles/
+CMakeScripts/
+CMakeCache.txt
+CMakeUserPresets.json
+Testing/
+*.dir/
+*.ninja*
+
+# Compiled binaries and libraries
+*.obj
+*.o
+*.lib
+*.a
+*.pdb
+*.idb
+*.ilk
+*.exp
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Archive outputs (preserve fixture archives)
+*.7z
+!/tests/fixtures/header-encryption/*.7z
+*.zip
+*.tar
+*.tar.*
+
+# IDE and OS metadata
+.vs/
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db
+
+# Python bytecode and temporary files
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+*.tmp
+*.bak

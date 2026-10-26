@@ -1,0 +1,301 @@
+{
+  "cases": {
+    "av.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "43eeb494b046512938593ab63db40f6e9f7e553f9eeaf3d4f51d25b0a397dc0b",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "av.audio.flv": {
+          "size": 3837,
+          "sha256": "f7d82f937bb0028ad8af3a1d75d0c40288976e78a17537f251ca14425d803f42",
+          "oracle": "av.flv.0.raw.xz",
+          "blocks": 17,
+          "kind": 8,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "av.audio.flv",
+          "wrapped_oracle": "av.flv.0.wrapped.xz"
+        },
+        "av.video.flv": {
+          "size": 3113,
+          "sha256": "133a47e5f0d9409445dd89a95f774bb1aa496fa6fc1b51b6da082f87b4c54bc3",
+          "oracle": "av.flv.1.raw.xz",
+          "blocks": 4,
+          "kind": 9,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "av.video.flv",
+          "wrapped_oracle": "av.flv.1.wrapped.xz"
+        }
+      }
+    },
+    "mp3.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "7a529ee5fbdef20dda701c45b06b425a3c7d18fb88ca7313f32264bcdac6d2ab",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "mp3.mp3": {
+          "size": 2716,
+          "sha256": "a22fad54fddca37976a45784d8d85f6ed86f0155624aba46f7fe813ae31252dd",
+          "oracle": "mp3.flv.0.raw.xz",
+          "blocks": 13,
+          "kind": 8,
+          "raw": true,
+          "codec": 2,
+          "wrapped_name": "mp3.audio.flv",
+          "wrapped_oracle": "mp3.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "pcm.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "4aadd19d90d5ab5605f247acfcea20fdf7d376937cf8e64df7d280cb92d1337e",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "pcm.pcm_le": {
+          "size": 8820,
+          "sha256": "ceb9cd6d7c0068c48ca17a4fa088f99444d9aa3534f63f0ddb8de8352da215b9",
+          "oracle": "pcm.flv.0.raw.xz",
+          "blocks": 9,
+          "kind": 8,
+          "raw": true,
+          "codec": 3,
+          "wrapped_name": "pcm.audio.flv",
+          "wrapped_oracle": "pcm.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "video.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "4854f99e4da1a379dbc206a9269583798e25bf6af81c59fa2ce03b8ef8509b8b",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "video.h263": {
+          "size": 3036,
+          "sha256": "82bcebebb8250c55dde9269e03c6ead5187f8629f41835c081cb50c0665b566c",
+          "oracle": "video.flv.0.raw.xz",
+          "blocks": 4,
+          "kind": 9,
+          "raw": true,
+          "codec": 2,
+          "wrapped_name": "video.video.flv",
+          "wrapped_oracle": "video.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "avc-aac.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "e852487eae47f879a0ea8d6d8382f7bc43c38deefc4a24226da01ae81eca283a",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "avc-aac.video.flv": {
+          "size": 4549,
+          "sha256": "e6d459a1222eb8b58096c688401ce4d888e9b8b1c203578a9813f92e24fb7833",
+          "oracle": "avc-aac.flv.0.raw.xz",
+          "blocks": 8,
+          "kind": 9,
+          "raw": false,
+          "codec": 7,
+          "wrapped_name": "avc-aac.video.flv",
+          "wrapped_oracle": "avc-aac.flv.0.wrapped.xz"
+        },
+        "avc-aac.audio.flv": {
+          "size": 5987,
+          "sha256": "383c00c32d0ddb109cf6b11140098112a9f9a3e8c6b7880dfc24850bb15a91e7",
+          "oracle": "avc-aac.flv.1.raw.xz",
+          "blocks": 28,
+          "kind": 8,
+          "raw": false,
+          "codec": 10,
+          "wrapped_name": "avc-aac.audio.flv",
+          "wrapped_oracle": "avc-aac.flv.1.wrapped.xz"
+        }
+      }
+    },
+    "aac.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "faf9f742d888e25baa04540195094d4114d66b63e8a381b4e9f800e83209e4a7",
+      "reference": true,
+      "real_media": true,
+      "files": {
+        "aac.aac": {
+          "size": 2915,
+          "sha256": "e483d2bdf3bfad50d9d44b3d0415ef35e40927f3979162e43a62b4d4394ca46d",
+          "oracle": "aac.flv.0.raw.xz",
+          "blocks": 15,
+          "kind": 8,
+          "raw": true,
+          "codec": 10,
+          "wrapped_name": "aac.audio.flv",
+          "wrapped_oracle": "aac.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "timestamps.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "cba6533db4d1f7792a85044e10e1e6d9c7e67e5fc3abc6e4701d588c20bff80a",
+      "reference": true,
+      "real_media": false,
+      "files": {
+        "timestamps.video.flv": {
+          "size": 54,
+          "sha256": "bf0da1aac92775ab545f3baca213aff86987982e58c229eeb78abcf99f1e0d61",
+          "oracle": "timestamps.flv.0.raw.xz",
+          "blocks": 2,
+          "kind": 9,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "timestamps.video.flv",
+          "wrapped_oracle": "timestamps.flv.0.wrapped.xz"
+        },
+        "timestamps.audio.flv": {
+          "size": 34,
+          "sha256": "01e2cb7597289a4dc712a6fee489f7cbb12d07aa5cc43fcaea58967419eca1e4",
+          "oracle": "timestamps.flv.1.raw.xz",
+          "blocks": 1,
+          "kind": 8,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "timestamps.audio.flv",
+          "wrapped_oracle": "timestamps.flv.1.wrapped.xz"
+        }
+      }
+    },
+    "extended.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "a4f3498b005d47a444d889672a6540a35cb17505f80ec27623df227ba83ad1d2",
+      "reference": false,
+      "real_media": false,
+      "files": {
+        "extended.audio.flv": {
+          "size": 3837,
+          "sha256": "f7d82f937bb0028ad8af3a1d75d0c40288976e78a17537f251ca14425d803f42",
+          "oracle": "extended.flv.0.raw.xz",
+          "blocks": 17,
+          "kind": 8,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "extended.audio.flv",
+          "wrapped_oracle": "extended.flv.0.wrapped.xz"
+        },
+        "extended.video.flv": {
+          "size": 3113,
+          "sha256": "133a47e5f0d9409445dd89a95f774bb1aa496fa6fc1b51b6da082f87b4c54bc3",
+          "oracle": "extended.flv.1.raw.xz",
+          "blocks": 4,
+          "kind": 9,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "extended.video.flv",
+          "wrapped_oracle": "extended.flv.1.wrapped.xz"
+        }
+      }
+    },
+    "switch.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "4f453c81f206aa5a9b12be520133f5ed6a5cf8f4c876c756c8d397741756963b",
+      "reference": false,
+      "real_media": false,
+      "files": {
+        "switch.audio.flv": {
+          "size": 51,
+          "sha256": "d32b49d4f228bea8919737d6d6f8b52991ad49f992c0d0836e8826c37e2bf776",
+          "oracle": "switch.flv.0.raw.xz",
+          "blocks": 2,
+          "kind": 8,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "switch.audio.flv",
+          "wrapped_oracle": "switch.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "empty.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "4c4b89480a4cb628b4e6e6c6fad0f206e415413426150c9421437e9f048e9f01",
+      "reference": false,
+      "real_media": false,
+      "files": {}
+    },
+    "metadata.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "13c75a839766fb27c10fc35cc82de1a01b8dd0cda8671307aad9a4fee04add84",
+      "reference": false,
+      "real_media": false,
+      "files": {}
+    },
+    "large-tag.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "c0414a1b83bd2158f72841842fcf2df2457cdc4c33f663e747659816c1868d29",
+      "reference": true,
+      "real_media": false,
+      "files": {
+        "large-tag.pcm_le": {
+          "size": 262400,
+          "sha256": "85e1298a87a2077b5de87c6ea60e77be9ceba06f955c51b73676ee5a71f1187f",
+          "oracle": "large-tag.flv.0.raw.xz",
+          "blocks": 1,
+          "kind": 8,
+          "raw": true,
+          "codec": 3,
+          "wrapped_name": "large-tag.audio.flv",
+          "wrapped_oracle": "large-tag.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "empty-payload.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "edd1e713b09c7c5f4fc764cb698a2e265bfb0fca012b22e05dac30b340b01cb3",
+      "reference": true,
+      "real_media": false,
+      "files": {
+        "empty-payload.pcm_le": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "oracle": "empty-payload.flv.0.raw.xz",
+          "blocks": 1,
+          "kind": 8,
+          "raw": true,
+          "codec": 3,
+          "wrapped_name": "empty-payload.audio.flv",
+          "wrapped_oracle": "empty-payload.flv.0.wrapped.xz"
+        }
+      }
+    },
+    "video-first.flv.xz": {
+      "format": "Flv",
+      "archive_sha256": "9c79c149b95c8a5366d7e39dc1f7ef17b6b4d8fc5391856ca79b0bab00e468d8",
+      "reference": true,
+      "real_media": false,
+      "files": {
+        "video-first.video.flv": {
+          "size": 65,
+          "sha256": "9c6190b85fe4be5e945e8bf3db3f06520a55a3508d1c2646cea466a4179554a5",
+          "oracle": "video-first.flv.0.raw.xz",
+          "blocks": 2,
+          "kind": 9,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "video-first.video.flv",
+          "wrapped_oracle": "video-first.flv.0.wrapped.xz"
+        },
+        "video-first.audio.flv": {
+          "size": 40,
+          "sha256": "44a6945876d9d5ba37f4d43e764774691d4b16d987a444e249986d06360a6069",
+          "oracle": "video-first.flv.1.raw.xz",
+          "blocks": 1,
+          "kind": 8,
+          "raw": false,
+          "codec": 2,
+          "wrapped_name": "video-first.audio.flv",
+          "wrapped_oracle": "video-first.flv.1.wrapped.xz"
+        }
+      }
+    }
+  }
+}

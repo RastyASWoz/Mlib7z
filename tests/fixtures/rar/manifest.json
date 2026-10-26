@@ -1,0 +1,726 @@
+{
+  "generator": "RAR 6.24 x64   Copyright (c) 1993-2023 Alexander Roshal   3 Oct 2023",
+  "generator_sha256": "a9cec009503d067f241b5eddaea4e42c38edcb0b57c1b46e946c5281b7f1ea21",
+  "cases": {
+    "rar4-m0.rar": {
+      "archive_sha256": "83408b5f13a1a9080257aaa142e1f6d3b6b397dfbed18f802a1c8a849460ace4",
+      "version": 4,
+      "level": 0,
+      "solid": false,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-m5.rar": {
+      "archive_sha256": "a5d70ed3bf7b826d1876a9fd2ad9bff2d202e7828960646cccb3359d96bc7a39",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-m5-solid.rar": {
+      "archive_sha256": "96d69d76e3e9b05d95a0a01aa4ed463e12c6571fe8473a81d4f865f73ba02cae",
+      "version": 4,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-m5-solid-data.rar": {
+      "archive_sha256": "d27a93e7142893c35516aa7f90cd47c1e406066b0a3d215df736197487b54cfd",
+      "version": 4,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar",
+      "encrypted_headers": false
+    },
+    "rar4-m5-solid-headers.rar": {
+      "archive_sha256": "bb8c2d127ba9c31e8a0a671bcc9ad02b791fc72a831ff70174659d02016f271b",
+      "version": 4,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar",
+      "encrypted_headers": true
+    },
+    "rar5-m0.rar": {
+      "archive_sha256": "b2285782fc475edcd9495c25bcc7ded2bc46c240ebf7f395bbb7442803b9521a",
+      "version": 5,
+      "level": 0,
+      "solid": false,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-m5.rar": {
+      "archive_sha256": "8572ee3ce7d530def6ec65078b66786e3a5564945fea50aefe736a909d77eab3",
+      "version": 5,
+      "level": 5,
+      "solid": false,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-m5-solid.rar": {
+      "archive_sha256": "3e3729aa7f1a1672113f98fc7f45b3ef54fb37a2ed674331dd478d6840505ce3",
+      "version": 5,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-m5-solid-data.rar": {
+      "archive_sha256": "9eebc4992ba6dcfc9d7372a33902dca550e3cbdb01e17e635f6a8a26b2e3fc40",
+      "version": 5,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar",
+      "encrypted_headers": false
+    },
+    "rar5-m5-solid-headers.rar": {
+      "archive_sha256": "7db31fdf646f1085fe5d5acd9cdeadbad259567eea3f3556e9255de7e01c7684",
+      "version": 5,
+      "level": 5,
+      "solid": true,
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar",
+      "encrypted_headers": true
+    },
+    "rar4-ppm.rar": {
+      "archive_sha256": "7a5153a70cd0b14d8d7646b034fe53e8b033039496ffd00c4b740c85cad61bcf",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mc10:8t+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-ppm-solid.rar": {
+      "archive_sha256": "3a1c030f6a832522647a35505aa33ac499bd545f589ab19aab57e165a352496a",
+      "version": 4,
+      "level": 5,
+      "solid": true,
+      "forced": [
+        "-mc10:8t+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-e8.rar": {
+      "archive_sha256": "65c383831877b31e085b90502857b1b41c4ee1e611d5d93cb61c712d34083b50",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mce+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-delta3.rar": {
+      "archive_sha256": "6fd926a9ec45beb4a909245ad106e79339ce64703547d85d695533bddf5f89a7",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mc3d+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-audio1.rar": {
+      "archive_sha256": "9c84e3af642abf91dd08a447a97be0fadffac41f4b416f5de31d05e3660855af",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mc1a+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-e8.rar": {
+      "archive_sha256": "ccf924a35c5eb0e719a8b69a20791d6bbd2219b5428effd9bea6bd5061a281de",
+      "version": 5,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mce+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-delta3.rar": {
+      "archive_sha256": "099193911ae41cf9662c4e98811c6afd8774fc8edc45f5862b949061a3ca8959",
+      "version": 5,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-mc3d+"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar5-blake2sp.rar": {
+      "archive_sha256": "d5be8c96e71f5556b68c3b53c6269d24190a3e5507274bbce933a79475c833f1",
+      "version": 5,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-htb"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "rar4-long-password.rar": {
+      "archive_sha256": "71d048bb8ff1a99aea6a14dc9faa2ba4a6cdf9a8e4a0e955ee8d5a085e8359d4",
+      "version": 4,
+      "level": 5,
+      "solid": false,
+      "forced": [
+        "-pLong-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密",
+      "encrypted_headers": false
+    },
+    "rar4-long-password-headers.rar": {
+      "archive_sha256": "9cccba19d38102d2c34215e6c473ce5a959c6373f375404d497fb0bf029a785b",
+      "version": 4,
+      "level": 5,
+      "solid": true,
+      "forced": [
+        "-hpLong-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密Long-密",
+      "encrypted_headers": true
+    },
+    "rar5-blake-encrypted.rar": {
+      "archive_sha256": "e1480b1547c203516ec8433eddc3711d94000776286631c32e17077df242d2b2",
+      "version": 5,
+      "level": 5,
+      "solid": true,
+      "forced": [
+        "-htb",
+        "-p密钥😀-rar"
+      ],
+      "files": {
+        "branch.bin": {
+          "bytes": 250000,
+          "sha256": "92355c9070133c95f784fd1b3f1101ff1af0c1a8b3aa0f7eaa0b360227470bdb"
+        },
+        "nested/数据😀.bin": {
+          "bytes": 295037,
+          "sha256": "9052002d4dbb94e9328c895252f8205441fef306fe25d9a56ca277dfbb0bb918"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "duplicate.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        },
+        "nested/same.txt": {
+          "bytes": 96000,
+          "sha256": "b929b77829522189f1fe5d8347ac897415585be15fde33cda0ea0ccc4d476350"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar",
+      "encrypted_headers": false
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "generator": "EDK II BaseTools edk2-stable202402 + independent wrappers + packaged OVMF",
+  "known_payloads": {
+    "8dc9f441d6b8b377a6dc83a64b72d4a3de42a3473194d98b6c08e77cbb3328e6": 989,
+    "04c9df41be3f64b1e2600c1a8bc198a3639176e7be38ff50c5d8ea3ab0f9ba06": 102694,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": 0,
+    "b6151d06e7402e2dc31460c2834db0b131e340310c18c46b389bae58cbceacf6": 602409,
+    "ced12d92c9f6f758b6a3229f3d4ba4ef2b576d4c5180318f3c4725c59463b480": 17825807
+  },
+  "cases": {
+    "basic.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/basic.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "3828524a81d82f55ffd8613900d9a5e9279f63a05400b90573dece1d149d65aa",
+      "container_sha256": "51d28ee7e494a0c5c71999351888c575002665383f5125058223af77da0977fb"
+    },
+    "empty-volume.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/empty-volume.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "ce4aa3bd41109918b10079173daa23506130ddc06800d1d86b749827ff97ba0f",
+      "container_sha256": "7dc75f1ad50a42bce20c687d46fc9248df92b5266c088706d8b3a814f3f9202b"
+    },
+    "nested.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/nested.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "8eb28d1fb1a636788e95dc21a2e8595f35c94365df0d048cac8ba27876f610ea",
+      "container_sha256": "e599312adf05915fada95ccb76f13793a1f71476a22ca9855930c388e4284dc5"
+    },
+    "standard.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/standard.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "0e6b021b0a15885b80c40039d9d8e53024825504bc947c930b9cc3b1e81c313e",
+      "container_sha256": "dc3267e973f20bd2f79c0e9f895552b587ca2193c30f04c61a1c81b6661364c5"
+    },
+    "tiano.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/tiano.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "3ee8ce5ed8a36006299ac99ba7982f891d55c269df0a212b99f260ea951a1434",
+      "container_sha256": "6d1b038d5915ed0ad02e0a98d89b74f31b261297bbaa479486eded10dcb46898"
+    },
+    "lzma-guid.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/lzma-guid.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "7e3f142ef217f62250a00ed13605b0b95f06727a5d4121b6a26e66ac9ad47876",
+      "container_sha256": "7a1542158fe996ab49e3bd5baa741586c4b97a7a126d693ff929984a3b2f9187"
+    },
+    "crc-guid.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/crc-guid.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "archive_sha256": "355fd26db6f8b558e4e99543e1cbb3ccd6d634e04967c5a5d22974ad745e1399",
+      "container_sha256": "d981cd3136aebb01525575b1bdefd7d1203d96ee243e56562778b571f0ff5167"
+    },
+    "erase-zero.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/erase-zero.fv",
+      "format": "UEFIf",
+      "reference": false,
+      "archive_sha256": "3c477c0c4c82c6057656013b736c366ea7655f966be741ea250b2056f231b184",
+      "container_sha256": "16258b12e070834f0a8ae6eed26b253e9b2b7de7677b1e9686cfd02027337318"
+    },
+    "capsule.cap": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/capsule.cap",
+      "format": "UEFIc",
+      "reference": true,
+      "archive_sha256": "5e79397534192f3babc1bbb0014df8783ecc9700e82e9a669dafb9bfcb3d2f53",
+      "container_sha256": "b9be1298c5a5cab14c9090f83773cdc4db9b5defbe10b8861d0d0dbb615e1935"
+    },
+    "ffs3-large.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/ffs3-large.fv",
+      "format": "UEFIf",
+      "reference": false,
+      "known_files": {
+        "92345678": {
+          "size": 17825807,
+          "sha256": "ced12d92c9f6f758b6a3229f3d4ba4ef2b576d4c5180318f3c4725c59463b480"
+        }
+      },
+      "archive_sha256": "4642be75b5049318938f7c67196c00efd3d7fef8bcc23159aeccf3be4733451c",
+      "container_sha256": "909fa9b476331c6f0e480b92a168a06677fe9640c1285129fcfe7df471b7d050"
+    },
+    "ovmf.fv": {
+      "path": "/mnt/e/26UP/ReCA/archive/2026-10-25-f27/tools/work/ovmf.fv",
+      "format": "UEFIf",
+      "reference": true,
+      "corpus": true,
+      "source_offset": 0,
+      "archive_sha256": "b619efe4d2f68f62f3732cc83f6de45e4ba84a2a0f4305db4a527d9cf13ad199",
+      "container_sha256": "08a22e7416231c3886b43c8e63d957521d8e5188200a17e19b820ced0eff79b8"
+    }
+  }
+}

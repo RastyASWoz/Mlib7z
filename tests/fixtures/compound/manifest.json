@@ -1,0 +1,1411 @@
+{
+  "generator": "Windows ole32 StgCreateStorageEx / independent relocation",
+  "cases": {
+    "empty-v3.cfb": {
+      "label": "empty",
+      "files": {},
+      "directories": [],
+      "archive_sha256": "1dc0c8d7304c177ad0e74d3d2f1002eb773f4b180685a7df6bbe75ccc24b0164",
+      "sector_size": 512,
+      "fat_sectors": 1,
+      "difat_sectors": 0,
+      "directory_sectors": 1,
+      "mini_fat_start": 4294967294
+    },
+    "empty-v4.cfb": {
+      "label": "empty",
+      "files": {},
+      "directories": [],
+      "archive_sha256": "1c941a727607667f46ff604f366e2a5ca9ea2dfeba6f2b3e55fde617010a8f7d",
+      "sector_size": 4096,
+      "fat_sectors": 1,
+      "difat_sectors": 0,
+      "directory_sectors": 1,
+      "mini_fat_start": 4294967294
+    },
+    "basic-v3.cfb": {
+      "label": "basic",
+      "files": {
+        "big.bin": {
+          "size": 180123,
+          "sha256": "ea4442121950b5d5b2eb4f1f37d4a7cd214cba1851b9cd81ed6ce57a35c6fb16",
+          "expected": "expected/basic-003.bin"
+        },
+        "b4096": {
+          "size": 4096,
+          "sha256": "695fb69684bbdf7f0df73d0cbcf84b46104edfe6504fd3a1dcbd340f628f8d8a",
+          "expected": "expected/basic-004.bin"
+        },
+        "b4095": {
+          "size": 4095,
+          "sha256": "690a7d5c71f11a81ec008f3e90936a442a29fa2ee93bf2e8bf3c7576bec48010",
+          "expected": "expected/basic-005.bin"
+        },
+        "b64": {
+          "size": 64,
+          "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764",
+          "expected": "expected/basic-006.bin"
+        },
+        "b65": {
+          "size": 65,
+          "sha256": "c0a0263ae1ab4e9dda9cd2ed6c44b23ee6ff75c90c640185f462fad7f24fcd6f",
+          "expected": "expected/basic-007.bin"
+        },
+        "zero": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected": "expected/basic-008.bin"
+        },
+        "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN": {
+          "size": 8,
+          "sha256": "0d4904beb789954aa96610ded96dc49d8be4b45b4a4cb01a7aee94e0bcd5113e",
+          "expected": "expected/basic-009.bin"
+        },
+        "Nested/Deeper/测试🚀": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-010.bin"
+        },
+        "Nested/inner.bin": {
+          "size": 8201,
+          "sha256": "a3c1f6b35210bc8f284facc2c095f665f427d5f7937b9cb6db5f1d4ab6b7962c",
+          "expected": "expected/basic-011.bin"
+        },
+        "[5]SummaryInformation": {
+          "size": 27,
+          "sha256": "1aae757feedda6cd0f39f7080182a965aec3880024c1e89e9a436f474f329e35",
+          "expected": "expected/basic-012.bin"
+        },
+        "mini-00": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-013.bin"
+        },
+        "mini-01": {
+          "size": 258,
+          "sha256": "cc050a50b4b285e36ca20f4d2b63470f997106516fef7ece506a93da67cd8a7f",
+          "expected": "expected/basic-014.bin"
+        },
+        "mini-02": {
+          "size": 259,
+          "sha256": "84f59989386ad979e1447297717e56ee81cebead25b0bea7ead15fdcfd14bab4",
+          "expected": "expected/basic-015.bin"
+        },
+        "mini-03": {
+          "size": 260,
+          "sha256": "2e8a008c4fe7dfc0b0c84e933cd9055a17ed879698d3148fe182952ccebb5eac",
+          "expected": "expected/basic-016.bin"
+        },
+        "mini-04": {
+          "size": 261,
+          "sha256": "052a51ba758a37bc492eb4e6f3773a528f5127f8c506b3486a73bb7be12caea4",
+          "expected": "expected/basic-017.bin"
+        },
+        "mini-05": {
+          "size": 262,
+          "sha256": "6785e83966412b4dd37e5b9eb71d5da00c23f67e034720a2fbc4f502f920aee0",
+          "expected": "expected/basic-018.bin"
+        },
+        "mini-06": {
+          "size": 263,
+          "sha256": "10d08b482138c3daa5ffa4becf3f963d03ec44d31d1bae59b5d21f59b6150701",
+          "expected": "expected/basic-019.bin"
+        },
+        "mini-07": {
+          "size": 264,
+          "sha256": "7b487c96d76490cd6fac63846a218395f0b46effa74273edcf4af4934941293a",
+          "expected": "expected/basic-020.bin"
+        },
+        "mini-08": {
+          "size": 265,
+          "sha256": "f109ebf94ee83ecbaf90f950e7bc425afb3c07a5a7b20cec26389353fd89b617",
+          "expected": "expected/basic-021.bin"
+        },
+        "mini-09": {
+          "size": 266,
+          "sha256": "3cb41eb34f0af3750240a62f863cd98e1f238f4b2b2348b522d68cb364dfb21e",
+          "expected": "expected/basic-022.bin"
+        },
+        "mini-10": {
+          "size": 267,
+          "sha256": "4973a55e1c33734d16836e3807046d2179a691025b998424c37be19b8459298d",
+          "expected": "expected/basic-023.bin"
+        },
+        "mini-11": {
+          "size": 268,
+          "sha256": "8e7740d413b3972784cac986a302ecdf7b4b729626575fae92dcb6ee77c41d35",
+          "expected": "expected/basic-024.bin"
+        },
+        "mini-12": {
+          "size": 269,
+          "sha256": "599012eccfcca40da5159444c06beb0e507058d46c6cba598c699a0020b0a986",
+          "expected": "expected/basic-025.bin"
+        },
+        "mini-13": {
+          "size": 270,
+          "sha256": "fe73d6e5a1622349c3d60ac561df4185c0a4a1273d526f60d99be3a1495498e6",
+          "expected": "expected/basic-026.bin"
+        },
+        "mini-14": {
+          "size": 271,
+          "sha256": "0304c0f5896ec575ddfa3e37d8f671b16221b0c19e0fdbc006baa7f12b9024e3",
+          "expected": "expected/basic-027.bin"
+        },
+        "mini-15": {
+          "size": 272,
+          "sha256": "acf21d89f96fb4729c078fa999978430a746ba404c8affd8ef23dc168b6d7264",
+          "expected": "expected/basic-028.bin"
+        },
+        "mini-16": {
+          "size": 273,
+          "sha256": "fffa2219eb0e072f70a655bbfc5c19511c82c5997bfdb4868fbccae65dc01126",
+          "expected": "expected/basic-029.bin"
+        },
+        "mini-17": {
+          "size": 274,
+          "sha256": "29aa1cfcf5f4f33d33d1e08ac2a582281a06bc74430cbb13a5a15d0ebb7b96ab",
+          "expected": "expected/basic-030.bin"
+        },
+        "mini-18": {
+          "size": 275,
+          "sha256": "0bc67e12a331ddb1360461e0c36270736b8273092c7047f69f60032b231d7cb5",
+          "expected": "expected/basic-031.bin"
+        },
+        "mini-19": {
+          "size": 276,
+          "sha256": "b59e943b28cceefb3a5a96797b416e5be2e488331933f7e1ee571ef180ba166c",
+          "expected": "expected/basic-032.bin"
+        },
+        "mini-20": {
+          "size": 277,
+          "sha256": "6b2e00834dab73b4700a1a8daabbbcffe42d264c55352f5ce549e43a53a053ff",
+          "expected": "expected/basic-033.bin"
+        },
+        "mini-21": {
+          "size": 278,
+          "sha256": "c4f714655077b969fac07c505d1e76e27e2e05448b4030d46f08d4b0991badf8",
+          "expected": "expected/basic-034.bin"
+        },
+        "mini-22": {
+          "size": 279,
+          "sha256": "d2372e9f0f25ace4f64b52bb2c6633960e8b2d05f202cbf7b4df692153308b72",
+          "expected": "expected/basic-035.bin"
+        },
+        "mini-23": {
+          "size": 280,
+          "sha256": "a0e62522884056923bb435842d2e90d69530b131575fc1a695448f65bfe913d8",
+          "expected": "expected/basic-036.bin"
+        },
+        "mini-24": {
+          "size": 281,
+          "sha256": "3bec37222d26a0d90723bc2be54002b795eb1f8192f5499d358a5f634f61b8c7",
+          "expected": "expected/basic-037.bin"
+        },
+        "mini-25": {
+          "size": 282,
+          "sha256": "057f2ad39e936e5df5ab124760199e7a39be821e4a4292a1056d2d76ff027483",
+          "expected": "expected/basic-038.bin"
+        },
+        "mini-26": {
+          "size": 283,
+          "sha256": "2d75224595ef50195c2561ed6601aa74c3987845dc68b58027ad8ae51c98e595",
+          "expected": "expected/basic-039.bin"
+        },
+        "mini-27": {
+          "size": 284,
+          "sha256": "6cf87fa29568d2dcad044666d9c5041b532b8ec68a4f8e1a4875054d3dcb6841",
+          "expected": "expected/basic-040.bin"
+        },
+        "mini-28": {
+          "size": 285,
+          "sha256": "fe4e76f3873e1aa036843df2e529a30a873a83e0f2b93ae3e1a2fe5c76261e9c",
+          "expected": "expected/basic-041.bin"
+        },
+        "mini-29": {
+          "size": 286,
+          "sha256": "99ad24548882774673887916be55afdd702266ce4edcb94a56434ab8f6805d32",
+          "expected": "expected/basic-042.bin"
+        },
+        "mini-30": {
+          "size": 287,
+          "sha256": "a82ff7d16d44157a29d3f5739afc7e0a811a56ffdc4009c95ec1249298f41f6e",
+          "expected": "expected/basic-043.bin"
+        },
+        "mini-31": {
+          "size": 288,
+          "sha256": "0aa5305b6f2bba7608dfe20e2740660e678d2b2bb8751cad34b62606f130ae6b",
+          "expected": "expected/basic-044.bin"
+        },
+        "mini-32": {
+          "size": 289,
+          "sha256": "e3f3c9c8e3b7fd4482bb0e4739b4ed9535acee02508afce7a1f794af4fbfe4c7",
+          "expected": "expected/basic-045.bin"
+        },
+        "mini-33": {
+          "size": 290,
+          "sha256": "59b4c659b5ed1d83f6467c3ab745d01fba4c36160d70ad602b4e27d5ac80ee01",
+          "expected": "expected/basic-046.bin"
+        },
+        "mini-34": {
+          "size": 291,
+          "sha256": "d077e7129d37b388057617bc8655c4cbb7f942e6c3d4e124a169e1cb87519c11",
+          "expected": "expected/basic-047.bin"
+        },
+        "mini-35": {
+          "size": 292,
+          "sha256": "c55e8b79ee00f01032510d20ec10c750c77653d1309d71a5e57c48092e3cbbfe",
+          "expected": "expected/basic-048.bin"
+        },
+        "mini-36": {
+          "size": 293,
+          "sha256": "1600ecfc8d285ca12b206d9eba0f47950e745d79b4c3f6a2895e0189804f4165",
+          "expected": "expected/basic-049.bin"
+        },
+        "mini-37": {
+          "size": 294,
+          "sha256": "1d416b77cfd4546eef69b1888662a2153f1ff155b74cfa7b97265b12e5ebc001",
+          "expected": "expected/basic-050.bin"
+        },
+        "mini-38": {
+          "size": 295,
+          "sha256": "7d7b0c61df8b117c48076a5dac1a745a1a3d80d9934bc50ab6501d7a60d144c1",
+          "expected": "expected/basic-051.bin"
+        },
+        "mini-39": {
+          "size": 296,
+          "sha256": "f346d5c33e94ef29137bf12450942db4b7a3f53788233b59f2b27ee91ef039fb",
+          "expected": "expected/basic-052.bin"
+        }
+      },
+      "directories": [
+        "Empty",
+        "Nested",
+        "Nested/Deeper"
+      ],
+      "archive_sha256": "aafa0aff4718ac8dd334fc684ad3d8efa8253fb2719abfad3f37286d4938dd44",
+      "sector_size": 512,
+      "fat_sectors": 4,
+      "difat_sectors": 0,
+      "directory_sectors": 14,
+      "mini_fat_start": 365
+    },
+    "basic-v4.cfb": {
+      "label": "basic",
+      "files": {
+        "big.bin": {
+          "size": 180123,
+          "sha256": "ea4442121950b5d5b2eb4f1f37d4a7cd214cba1851b9cd81ed6ce57a35c6fb16",
+          "expected": "expected/basic-003.bin"
+        },
+        "b4096": {
+          "size": 4096,
+          "sha256": "695fb69684bbdf7f0df73d0cbcf84b46104edfe6504fd3a1dcbd340f628f8d8a",
+          "expected": "expected/basic-004.bin"
+        },
+        "b4095": {
+          "size": 4095,
+          "sha256": "690a7d5c71f11a81ec008f3e90936a442a29fa2ee93bf2e8bf3c7576bec48010",
+          "expected": "expected/basic-005.bin"
+        },
+        "b64": {
+          "size": 64,
+          "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764",
+          "expected": "expected/basic-006.bin"
+        },
+        "b65": {
+          "size": 65,
+          "sha256": "c0a0263ae1ab4e9dda9cd2ed6c44b23ee6ff75c90c640185f462fad7f24fcd6f",
+          "expected": "expected/basic-007.bin"
+        },
+        "zero": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected": "expected/basic-008.bin"
+        },
+        "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN": {
+          "size": 8,
+          "sha256": "0d4904beb789954aa96610ded96dc49d8be4b45b4a4cb01a7aee94e0bcd5113e",
+          "expected": "expected/basic-009.bin"
+        },
+        "Nested/Deeper/测试🚀": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-010.bin"
+        },
+        "Nested/inner.bin": {
+          "size": 8201,
+          "sha256": "a3c1f6b35210bc8f284facc2c095f665f427d5f7937b9cb6db5f1d4ab6b7962c",
+          "expected": "expected/basic-011.bin"
+        },
+        "[5]SummaryInformation": {
+          "size": 27,
+          "sha256": "1aae757feedda6cd0f39f7080182a965aec3880024c1e89e9a436f474f329e35",
+          "expected": "expected/basic-012.bin"
+        },
+        "mini-00": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-013.bin"
+        },
+        "mini-01": {
+          "size": 258,
+          "sha256": "cc050a50b4b285e36ca20f4d2b63470f997106516fef7ece506a93da67cd8a7f",
+          "expected": "expected/basic-014.bin"
+        },
+        "mini-02": {
+          "size": 259,
+          "sha256": "84f59989386ad979e1447297717e56ee81cebead25b0bea7ead15fdcfd14bab4",
+          "expected": "expected/basic-015.bin"
+        },
+        "mini-03": {
+          "size": 260,
+          "sha256": "2e8a008c4fe7dfc0b0c84e933cd9055a17ed879698d3148fe182952ccebb5eac",
+          "expected": "expected/basic-016.bin"
+        },
+        "mini-04": {
+          "size": 261,
+          "sha256": "052a51ba758a37bc492eb4e6f3773a528f5127f8c506b3486a73bb7be12caea4",
+          "expected": "expected/basic-017.bin"
+        },
+        "mini-05": {
+          "size": 262,
+          "sha256": "6785e83966412b4dd37e5b9eb71d5da00c23f67e034720a2fbc4f502f920aee0",
+          "expected": "expected/basic-018.bin"
+        },
+        "mini-06": {
+          "size": 263,
+          "sha256": "10d08b482138c3daa5ffa4becf3f963d03ec44d31d1bae59b5d21f59b6150701",
+          "expected": "expected/basic-019.bin"
+        },
+        "mini-07": {
+          "size": 264,
+          "sha256": "7b487c96d76490cd6fac63846a218395f0b46effa74273edcf4af4934941293a",
+          "expected": "expected/basic-020.bin"
+        },
+        "mini-08": {
+          "size": 265,
+          "sha256": "f109ebf94ee83ecbaf90f950e7bc425afb3c07a5a7b20cec26389353fd89b617",
+          "expected": "expected/basic-021.bin"
+        },
+        "mini-09": {
+          "size": 266,
+          "sha256": "3cb41eb34f0af3750240a62f863cd98e1f238f4b2b2348b522d68cb364dfb21e",
+          "expected": "expected/basic-022.bin"
+        },
+        "mini-10": {
+          "size": 267,
+          "sha256": "4973a55e1c33734d16836e3807046d2179a691025b998424c37be19b8459298d",
+          "expected": "expected/basic-023.bin"
+        },
+        "mini-11": {
+          "size": 268,
+          "sha256": "8e7740d413b3972784cac986a302ecdf7b4b729626575fae92dcb6ee77c41d35",
+          "expected": "expected/basic-024.bin"
+        },
+        "mini-12": {
+          "size": 269,
+          "sha256": "599012eccfcca40da5159444c06beb0e507058d46c6cba598c699a0020b0a986",
+          "expected": "expected/basic-025.bin"
+        },
+        "mini-13": {
+          "size": 270,
+          "sha256": "fe73d6e5a1622349c3d60ac561df4185c0a4a1273d526f60d99be3a1495498e6",
+          "expected": "expected/basic-026.bin"
+        },
+        "mini-14": {
+          "size": 271,
+          "sha256": "0304c0f5896ec575ddfa3e37d8f671b16221b0c19e0fdbc006baa7f12b9024e3",
+          "expected": "expected/basic-027.bin"
+        },
+        "mini-15": {
+          "size": 272,
+          "sha256": "acf21d89f96fb4729c078fa999978430a746ba404c8affd8ef23dc168b6d7264",
+          "expected": "expected/basic-028.bin"
+        },
+        "mini-16": {
+          "size": 273,
+          "sha256": "fffa2219eb0e072f70a655bbfc5c19511c82c5997bfdb4868fbccae65dc01126",
+          "expected": "expected/basic-029.bin"
+        },
+        "mini-17": {
+          "size": 274,
+          "sha256": "29aa1cfcf5f4f33d33d1e08ac2a582281a06bc74430cbb13a5a15d0ebb7b96ab",
+          "expected": "expected/basic-030.bin"
+        },
+        "mini-18": {
+          "size": 275,
+          "sha256": "0bc67e12a331ddb1360461e0c36270736b8273092c7047f69f60032b231d7cb5",
+          "expected": "expected/basic-031.bin"
+        },
+        "mini-19": {
+          "size": 276,
+          "sha256": "b59e943b28cceefb3a5a96797b416e5be2e488331933f7e1ee571ef180ba166c",
+          "expected": "expected/basic-032.bin"
+        },
+        "mini-20": {
+          "size": 277,
+          "sha256": "6b2e00834dab73b4700a1a8daabbbcffe42d264c55352f5ce549e43a53a053ff",
+          "expected": "expected/basic-033.bin"
+        },
+        "mini-21": {
+          "size": 278,
+          "sha256": "c4f714655077b969fac07c505d1e76e27e2e05448b4030d46f08d4b0991badf8",
+          "expected": "expected/basic-034.bin"
+        },
+        "mini-22": {
+          "size": 279,
+          "sha256": "d2372e9f0f25ace4f64b52bb2c6633960e8b2d05f202cbf7b4df692153308b72",
+          "expected": "expected/basic-035.bin"
+        },
+        "mini-23": {
+          "size": 280,
+          "sha256": "a0e62522884056923bb435842d2e90d69530b131575fc1a695448f65bfe913d8",
+          "expected": "expected/basic-036.bin"
+        },
+        "mini-24": {
+          "size": 281,
+          "sha256": "3bec37222d26a0d90723bc2be54002b795eb1f8192f5499d358a5f634f61b8c7",
+          "expected": "expected/basic-037.bin"
+        },
+        "mini-25": {
+          "size": 282,
+          "sha256": "057f2ad39e936e5df5ab124760199e7a39be821e4a4292a1056d2d76ff027483",
+          "expected": "expected/basic-038.bin"
+        },
+        "mini-26": {
+          "size": 283,
+          "sha256": "2d75224595ef50195c2561ed6601aa74c3987845dc68b58027ad8ae51c98e595",
+          "expected": "expected/basic-039.bin"
+        },
+        "mini-27": {
+          "size": 284,
+          "sha256": "6cf87fa29568d2dcad044666d9c5041b532b8ec68a4f8e1a4875054d3dcb6841",
+          "expected": "expected/basic-040.bin"
+        },
+        "mini-28": {
+          "size": 285,
+          "sha256": "fe4e76f3873e1aa036843df2e529a30a873a83e0f2b93ae3e1a2fe5c76261e9c",
+          "expected": "expected/basic-041.bin"
+        },
+        "mini-29": {
+          "size": 286,
+          "sha256": "99ad24548882774673887916be55afdd702266ce4edcb94a56434ab8f6805d32",
+          "expected": "expected/basic-042.bin"
+        },
+        "mini-30": {
+          "size": 287,
+          "sha256": "a82ff7d16d44157a29d3f5739afc7e0a811a56ffdc4009c95ec1249298f41f6e",
+          "expected": "expected/basic-043.bin"
+        },
+        "mini-31": {
+          "size": 288,
+          "sha256": "0aa5305b6f2bba7608dfe20e2740660e678d2b2bb8751cad34b62606f130ae6b",
+          "expected": "expected/basic-044.bin"
+        },
+        "mini-32": {
+          "size": 289,
+          "sha256": "e3f3c9c8e3b7fd4482bb0e4739b4ed9535acee02508afce7a1f794af4fbfe4c7",
+          "expected": "expected/basic-045.bin"
+        },
+        "mini-33": {
+          "size": 290,
+          "sha256": "59b4c659b5ed1d83f6467c3ab745d01fba4c36160d70ad602b4e27d5ac80ee01",
+          "expected": "expected/basic-046.bin"
+        },
+        "mini-34": {
+          "size": 291,
+          "sha256": "d077e7129d37b388057617bc8655c4cbb7f942e6c3d4e124a169e1cb87519c11",
+          "expected": "expected/basic-047.bin"
+        },
+        "mini-35": {
+          "size": 292,
+          "sha256": "c55e8b79ee00f01032510d20ec10c750c77653d1309d71a5e57c48092e3cbbfe",
+          "expected": "expected/basic-048.bin"
+        },
+        "mini-36": {
+          "size": 293,
+          "sha256": "1600ecfc8d285ca12b206d9eba0f47950e745d79b4c3f6a2895e0189804f4165",
+          "expected": "expected/basic-049.bin"
+        },
+        "mini-37": {
+          "size": 294,
+          "sha256": "1d416b77cfd4546eef69b1888662a2153f1ff155b74cfa7b97265b12e5ebc001",
+          "expected": "expected/basic-050.bin"
+        },
+        "mini-38": {
+          "size": 295,
+          "sha256": "7d7b0c61df8b117c48076a5dac1a745a1a3d80d9934bc50ab6501d7a60d144c1",
+          "expected": "expected/basic-051.bin"
+        },
+        "mini-39": {
+          "size": 296,
+          "sha256": "f346d5c33e94ef29137bf12450942db4b7a3f53788233b59f2b27ee91ef039fb",
+          "expected": "expected/basic-052.bin"
+        }
+      },
+      "directories": [
+        "Empty",
+        "Nested",
+        "Nested/Deeper"
+      ],
+      "archive_sha256": "7677d3e027ff4421948b014ef043061bc2ea4d0b89c0f5081fad54b85dbe97c8",
+      "sector_size": 4096,
+      "fat_sectors": 1,
+      "difat_sectors": 0,
+      "directory_sectors": 2,
+      "mini_fat_start": 47
+    },
+    "difat-v3.cfb": {
+      "label": "large",
+      "files": {
+        "LargeDIFAT.bin": {
+          "size": 9437203,
+          "sha256": "20557a955d52ce3d714ccf5b06a78716a59f66d590662a27ee73e7119b448ecf",
+          "expected": "expected/large-000.bin"
+        },
+        "small": {
+          "size": 15,
+          "sha256": "d6e9c749d12f97ab68846342d53b2a05f530e2e32ffbdb88e1afe33230b23ea8",
+          "expected": "expected/large-001.bin"
+        }
+      },
+      "directories": [],
+      "archive_sha256": "8e62a3c79dbbd20f4de051f6e3c743671af73150648e457a20bed69672517c28",
+      "sector_size": 512,
+      "fat_sectors": 146,
+      "difat_sectors": 1,
+      "directory_sectors": 1,
+      "mini_fat_start": 18581
+    },
+    "msi-names.cfb": {
+      "label": "msi",
+      "files": {
+        "!_StringPool": {
+          "size": 26,
+          "sha256": "39ad016483592df364c41a5b4d5bd54e516e9e9f49d80fe0856e9ca4a1201d1b",
+          "expected": "expected/msi-000.bin"
+        },
+        "Cabinet": {
+          "size": 137683,
+          "sha256": "790976c29aab37a8c4705deb202d187fbe65ca3a88e177254014afcb55ff9910",
+          "expected": "expected/msi-001.bin"
+        },
+        "!_Tables": {
+          "size": 24,
+          "sha256": "56f95fbacfa07b49fb6cbb42823c6dc279d4c5956c5379ecb4f3784e28622260",
+          "expected": "expected/msi-002.bin"
+        },
+        "odd": {
+          "size": 21,
+          "sha256": "3bbbdd518ab950975067b9aeff53f739664d3583763012656d2dd967b0808a88",
+          "expected": "expected/msi-003.bin"
+        }
+      },
+      "directories": [],
+      "archive_sha256": "da9e7a5e8593bf7859c2d7ecafc651f7ab6cbc55104764d219271e008c2b86b4",
+      "sector_size": 512,
+      "fat_sectors": 3,
+      "difat_sectors": 0,
+      "directory_sectors": 2,
+      "mini_fat_start": 2
+    },
+    "fragmented-v3.cfb": {
+      "label": "basic",
+      "files": {
+        "big.bin": {
+          "size": 180123,
+          "sha256": "ea4442121950b5d5b2eb4f1f37d4a7cd214cba1851b9cd81ed6ce57a35c6fb16",
+          "expected": "expected/basic-003.bin"
+        },
+        "b4096": {
+          "size": 4096,
+          "sha256": "695fb69684bbdf7f0df73d0cbcf84b46104edfe6504fd3a1dcbd340f628f8d8a",
+          "expected": "expected/basic-004.bin"
+        },
+        "b4095": {
+          "size": 4095,
+          "sha256": "690a7d5c71f11a81ec008f3e90936a442a29fa2ee93bf2e8bf3c7576bec48010",
+          "expected": "expected/basic-005.bin"
+        },
+        "b64": {
+          "size": 64,
+          "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764",
+          "expected": "expected/basic-006.bin"
+        },
+        "b65": {
+          "size": 65,
+          "sha256": "c0a0263ae1ab4e9dda9cd2ed6c44b23ee6ff75c90c640185f462fad7f24fcd6f",
+          "expected": "expected/basic-007.bin"
+        },
+        "zero": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected": "expected/basic-008.bin"
+        },
+        "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN": {
+          "size": 8,
+          "sha256": "0d4904beb789954aa96610ded96dc49d8be4b45b4a4cb01a7aee94e0bcd5113e",
+          "expected": "expected/basic-009.bin"
+        },
+        "Nested/Deeper/测试🚀": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-010.bin"
+        },
+        "Nested/inner.bin": {
+          "size": 8201,
+          "sha256": "a3c1f6b35210bc8f284facc2c095f665f427d5f7937b9cb6db5f1d4ab6b7962c",
+          "expected": "expected/basic-011.bin"
+        },
+        "[5]SummaryInformation": {
+          "size": 27,
+          "sha256": "1aae757feedda6cd0f39f7080182a965aec3880024c1e89e9a436f474f329e35",
+          "expected": "expected/basic-012.bin"
+        },
+        "mini-00": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-013.bin"
+        },
+        "mini-01": {
+          "size": 258,
+          "sha256": "cc050a50b4b285e36ca20f4d2b63470f997106516fef7ece506a93da67cd8a7f",
+          "expected": "expected/basic-014.bin"
+        },
+        "mini-02": {
+          "size": 259,
+          "sha256": "84f59989386ad979e1447297717e56ee81cebead25b0bea7ead15fdcfd14bab4",
+          "expected": "expected/basic-015.bin"
+        },
+        "mini-03": {
+          "size": 260,
+          "sha256": "2e8a008c4fe7dfc0b0c84e933cd9055a17ed879698d3148fe182952ccebb5eac",
+          "expected": "expected/basic-016.bin"
+        },
+        "mini-04": {
+          "size": 261,
+          "sha256": "052a51ba758a37bc492eb4e6f3773a528f5127f8c506b3486a73bb7be12caea4",
+          "expected": "expected/basic-017.bin"
+        },
+        "mini-05": {
+          "size": 262,
+          "sha256": "6785e83966412b4dd37e5b9eb71d5da00c23f67e034720a2fbc4f502f920aee0",
+          "expected": "expected/basic-018.bin"
+        },
+        "mini-06": {
+          "size": 263,
+          "sha256": "10d08b482138c3daa5ffa4becf3f963d03ec44d31d1bae59b5d21f59b6150701",
+          "expected": "expected/basic-019.bin"
+        },
+        "mini-07": {
+          "size": 264,
+          "sha256": "7b487c96d76490cd6fac63846a218395f0b46effa74273edcf4af4934941293a",
+          "expected": "expected/basic-020.bin"
+        },
+        "mini-08": {
+          "size": 265,
+          "sha256": "f109ebf94ee83ecbaf90f950e7bc425afb3c07a5a7b20cec26389353fd89b617",
+          "expected": "expected/basic-021.bin"
+        },
+        "mini-09": {
+          "size": 266,
+          "sha256": "3cb41eb34f0af3750240a62f863cd98e1f238f4b2b2348b522d68cb364dfb21e",
+          "expected": "expected/basic-022.bin"
+        },
+        "mini-10": {
+          "size": 267,
+          "sha256": "4973a55e1c33734d16836e3807046d2179a691025b998424c37be19b8459298d",
+          "expected": "expected/basic-023.bin"
+        },
+        "mini-11": {
+          "size": 268,
+          "sha256": "8e7740d413b3972784cac986a302ecdf7b4b729626575fae92dcb6ee77c41d35",
+          "expected": "expected/basic-024.bin"
+        },
+        "mini-12": {
+          "size": 269,
+          "sha256": "599012eccfcca40da5159444c06beb0e507058d46c6cba598c699a0020b0a986",
+          "expected": "expected/basic-025.bin"
+        },
+        "mini-13": {
+          "size": 270,
+          "sha256": "fe73d6e5a1622349c3d60ac561df4185c0a4a1273d526f60d99be3a1495498e6",
+          "expected": "expected/basic-026.bin"
+        },
+        "mini-14": {
+          "size": 271,
+          "sha256": "0304c0f5896ec575ddfa3e37d8f671b16221b0c19e0fdbc006baa7f12b9024e3",
+          "expected": "expected/basic-027.bin"
+        },
+        "mini-15": {
+          "size": 272,
+          "sha256": "acf21d89f96fb4729c078fa999978430a746ba404c8affd8ef23dc168b6d7264",
+          "expected": "expected/basic-028.bin"
+        },
+        "mini-16": {
+          "size": 273,
+          "sha256": "fffa2219eb0e072f70a655bbfc5c19511c82c5997bfdb4868fbccae65dc01126",
+          "expected": "expected/basic-029.bin"
+        },
+        "mini-17": {
+          "size": 274,
+          "sha256": "29aa1cfcf5f4f33d33d1e08ac2a582281a06bc74430cbb13a5a15d0ebb7b96ab",
+          "expected": "expected/basic-030.bin"
+        },
+        "mini-18": {
+          "size": 275,
+          "sha256": "0bc67e12a331ddb1360461e0c36270736b8273092c7047f69f60032b231d7cb5",
+          "expected": "expected/basic-031.bin"
+        },
+        "mini-19": {
+          "size": 276,
+          "sha256": "b59e943b28cceefb3a5a96797b416e5be2e488331933f7e1ee571ef180ba166c",
+          "expected": "expected/basic-032.bin"
+        },
+        "mini-20": {
+          "size": 277,
+          "sha256": "6b2e00834dab73b4700a1a8daabbbcffe42d264c55352f5ce549e43a53a053ff",
+          "expected": "expected/basic-033.bin"
+        },
+        "mini-21": {
+          "size": 278,
+          "sha256": "c4f714655077b969fac07c505d1e76e27e2e05448b4030d46f08d4b0991badf8",
+          "expected": "expected/basic-034.bin"
+        },
+        "mini-22": {
+          "size": 279,
+          "sha256": "d2372e9f0f25ace4f64b52bb2c6633960e8b2d05f202cbf7b4df692153308b72",
+          "expected": "expected/basic-035.bin"
+        },
+        "mini-23": {
+          "size": 280,
+          "sha256": "a0e62522884056923bb435842d2e90d69530b131575fc1a695448f65bfe913d8",
+          "expected": "expected/basic-036.bin"
+        },
+        "mini-24": {
+          "size": 281,
+          "sha256": "3bec37222d26a0d90723bc2be54002b795eb1f8192f5499d358a5f634f61b8c7",
+          "expected": "expected/basic-037.bin"
+        },
+        "mini-25": {
+          "size": 282,
+          "sha256": "057f2ad39e936e5df5ab124760199e7a39be821e4a4292a1056d2d76ff027483",
+          "expected": "expected/basic-038.bin"
+        },
+        "mini-26": {
+          "size": 283,
+          "sha256": "2d75224595ef50195c2561ed6601aa74c3987845dc68b58027ad8ae51c98e595",
+          "expected": "expected/basic-039.bin"
+        },
+        "mini-27": {
+          "size": 284,
+          "sha256": "6cf87fa29568d2dcad044666d9c5041b532b8ec68a4f8e1a4875054d3dcb6841",
+          "expected": "expected/basic-040.bin"
+        },
+        "mini-28": {
+          "size": 285,
+          "sha256": "fe4e76f3873e1aa036843df2e529a30a873a83e0f2b93ae3e1a2fe5c76261e9c",
+          "expected": "expected/basic-041.bin"
+        },
+        "mini-29": {
+          "size": 286,
+          "sha256": "99ad24548882774673887916be55afdd702266ce4edcb94a56434ab8f6805d32",
+          "expected": "expected/basic-042.bin"
+        },
+        "mini-30": {
+          "size": 287,
+          "sha256": "a82ff7d16d44157a29d3f5739afc7e0a811a56ffdc4009c95ec1249298f41f6e",
+          "expected": "expected/basic-043.bin"
+        },
+        "mini-31": {
+          "size": 288,
+          "sha256": "0aa5305b6f2bba7608dfe20e2740660e678d2b2bb8751cad34b62606f130ae6b",
+          "expected": "expected/basic-044.bin"
+        },
+        "mini-32": {
+          "size": 289,
+          "sha256": "e3f3c9c8e3b7fd4482bb0e4739b4ed9535acee02508afce7a1f794af4fbfe4c7",
+          "expected": "expected/basic-045.bin"
+        },
+        "mini-33": {
+          "size": 290,
+          "sha256": "59b4c659b5ed1d83f6467c3ab745d01fba4c36160d70ad602b4e27d5ac80ee01",
+          "expected": "expected/basic-046.bin"
+        },
+        "mini-34": {
+          "size": 291,
+          "sha256": "d077e7129d37b388057617bc8655c4cbb7f942e6c3d4e124a169e1cb87519c11",
+          "expected": "expected/basic-047.bin"
+        },
+        "mini-35": {
+          "size": 292,
+          "sha256": "c55e8b79ee00f01032510d20ec10c750c77653d1309d71a5e57c48092e3cbbfe",
+          "expected": "expected/basic-048.bin"
+        },
+        "mini-36": {
+          "size": 293,
+          "sha256": "1600ecfc8d285ca12b206d9eba0f47950e745d79b4c3f6a2895e0189804f4165",
+          "expected": "expected/basic-049.bin"
+        },
+        "mini-37": {
+          "size": 294,
+          "sha256": "1d416b77cfd4546eef69b1888662a2153f1ff155b74cfa7b97265b12e5ebc001",
+          "expected": "expected/basic-050.bin"
+        },
+        "mini-38": {
+          "size": 295,
+          "sha256": "7d7b0c61df8b117c48076a5dac1a745a1a3d80d9934bc50ab6501d7a60d144c1",
+          "expected": "expected/basic-051.bin"
+        },
+        "mini-39": {
+          "size": 296,
+          "sha256": "f346d5c33e94ef29137bf12450942db4b7a3f53788233b59f2b27ee91ef039fb",
+          "expected": "expected/basic-052.bin"
+        }
+      },
+      "directories": [
+        "Empty",
+        "Nested",
+        "Nested/Deeper"
+      ],
+      "archive_sha256": "8019254675f2dc8f912c5f9ce930fe818a3e8fbc25fd36e3cda2e0fa2aeb7a3f",
+      "sector_size": 512,
+      "fat_sectors": 4,
+      "difat_sectors": 0,
+      "directory_sectors": 14,
+      "mini_fat_start": 334
+    },
+    "hole-v3.cfb": {
+      "label": "basic",
+      "files": {
+        "big.bin": {
+          "size": 180123,
+          "sha256": "ea4442121950b5d5b2eb4f1f37d4a7cd214cba1851b9cd81ed6ce57a35c6fb16",
+          "expected": "expected/basic-003.bin"
+        },
+        "b4096": {
+          "size": 4096,
+          "sha256": "695fb69684bbdf7f0df73d0cbcf84b46104edfe6504fd3a1dcbd340f628f8d8a",
+          "expected": "expected/basic-004.bin"
+        },
+        "b4095": {
+          "size": 4095,
+          "sha256": "690a7d5c71f11a81ec008f3e90936a442a29fa2ee93bf2e8bf3c7576bec48010",
+          "expected": "expected/basic-005.bin"
+        },
+        "b64": {
+          "size": 64,
+          "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764",
+          "expected": "expected/basic-006.bin"
+        },
+        "b65": {
+          "size": 65,
+          "sha256": "c0a0263ae1ab4e9dda9cd2ed6c44b23ee6ff75c90c640185f462fad7f24fcd6f",
+          "expected": "expected/basic-007.bin"
+        },
+        "zero": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected": "expected/basic-008.bin"
+        },
+        "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN": {
+          "size": 8,
+          "sha256": "0d4904beb789954aa96610ded96dc49d8be4b45b4a4cb01a7aee94e0bcd5113e",
+          "expected": "expected/basic-009.bin"
+        },
+        "Nested/Deeper/测试🚀": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-010.bin"
+        },
+        "Nested/inner.bin": {
+          "size": 8201,
+          "sha256": "a3c1f6b35210bc8f284facc2c095f665f427d5f7937b9cb6db5f1d4ab6b7962c",
+          "expected": "expected/basic-011.bin"
+        },
+        "[5]SummaryInformation": {
+          "size": 27,
+          "sha256": "1aae757feedda6cd0f39f7080182a965aec3880024c1e89e9a436f474f329e35",
+          "expected": "expected/basic-012.bin"
+        },
+        "mini-00": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-013.bin"
+        },
+        "mini-01": {
+          "size": 258,
+          "sha256": "cc050a50b4b285e36ca20f4d2b63470f997106516fef7ece506a93da67cd8a7f",
+          "expected": "expected/basic-014.bin"
+        },
+        "mini-02": {
+          "size": 259,
+          "sha256": "84f59989386ad979e1447297717e56ee81cebead25b0bea7ead15fdcfd14bab4",
+          "expected": "expected/basic-015.bin"
+        },
+        "mini-03": {
+          "size": 260,
+          "sha256": "2e8a008c4fe7dfc0b0c84e933cd9055a17ed879698d3148fe182952ccebb5eac",
+          "expected": "expected/basic-016.bin"
+        },
+        "mini-04": {
+          "size": 261,
+          "sha256": "052a51ba758a37bc492eb4e6f3773a528f5127f8c506b3486a73bb7be12caea4",
+          "expected": "expected/basic-017.bin"
+        },
+        "mini-05": {
+          "size": 262,
+          "sha256": "6785e83966412b4dd37e5b9eb71d5da00c23f67e034720a2fbc4f502f920aee0",
+          "expected": "expected/basic-018.bin"
+        },
+        "mini-06": {
+          "size": 263,
+          "sha256": "10d08b482138c3daa5ffa4becf3f963d03ec44d31d1bae59b5d21f59b6150701",
+          "expected": "expected/basic-019.bin"
+        },
+        "mini-07": {
+          "size": 264,
+          "sha256": "7b487c96d76490cd6fac63846a218395f0b46effa74273edcf4af4934941293a",
+          "expected": "expected/basic-020.bin"
+        },
+        "mini-08": {
+          "size": 265,
+          "sha256": "f109ebf94ee83ecbaf90f950e7bc425afb3c07a5a7b20cec26389353fd89b617",
+          "expected": "expected/basic-021.bin"
+        },
+        "mini-09": {
+          "size": 266,
+          "sha256": "3cb41eb34f0af3750240a62f863cd98e1f238f4b2b2348b522d68cb364dfb21e",
+          "expected": "expected/basic-022.bin"
+        },
+        "mini-10": {
+          "size": 267,
+          "sha256": "4973a55e1c33734d16836e3807046d2179a691025b998424c37be19b8459298d",
+          "expected": "expected/basic-023.bin"
+        },
+        "mini-11": {
+          "size": 268,
+          "sha256": "8e7740d413b3972784cac986a302ecdf7b4b729626575fae92dcb6ee77c41d35",
+          "expected": "expected/basic-024.bin"
+        },
+        "mini-12": {
+          "size": 269,
+          "sha256": "599012eccfcca40da5159444c06beb0e507058d46c6cba598c699a0020b0a986",
+          "expected": "expected/basic-025.bin"
+        },
+        "mini-13": {
+          "size": 270,
+          "sha256": "fe73d6e5a1622349c3d60ac561df4185c0a4a1273d526f60d99be3a1495498e6",
+          "expected": "expected/basic-026.bin"
+        },
+        "mini-14": {
+          "size": 271,
+          "sha256": "0304c0f5896ec575ddfa3e37d8f671b16221b0c19e0fdbc006baa7f12b9024e3",
+          "expected": "expected/basic-027.bin"
+        },
+        "mini-15": {
+          "size": 272,
+          "sha256": "acf21d89f96fb4729c078fa999978430a746ba404c8affd8ef23dc168b6d7264",
+          "expected": "expected/basic-028.bin"
+        },
+        "mini-16": {
+          "size": 273,
+          "sha256": "fffa2219eb0e072f70a655bbfc5c19511c82c5997bfdb4868fbccae65dc01126",
+          "expected": "expected/basic-029.bin"
+        },
+        "mini-17": {
+          "size": 274,
+          "sha256": "29aa1cfcf5f4f33d33d1e08ac2a582281a06bc74430cbb13a5a15d0ebb7b96ab",
+          "expected": "expected/basic-030.bin"
+        },
+        "mini-18": {
+          "size": 275,
+          "sha256": "0bc67e12a331ddb1360461e0c36270736b8273092c7047f69f60032b231d7cb5",
+          "expected": "expected/basic-031.bin"
+        },
+        "mini-19": {
+          "size": 276,
+          "sha256": "b59e943b28cceefb3a5a96797b416e5be2e488331933f7e1ee571ef180ba166c",
+          "expected": "expected/basic-032.bin"
+        },
+        "mini-20": {
+          "size": 277,
+          "sha256": "6b2e00834dab73b4700a1a8daabbbcffe42d264c55352f5ce549e43a53a053ff",
+          "expected": "expected/basic-033.bin"
+        },
+        "mini-21": {
+          "size": 278,
+          "sha256": "c4f714655077b969fac07c505d1e76e27e2e05448b4030d46f08d4b0991badf8",
+          "expected": "expected/basic-034.bin"
+        },
+        "mini-22": {
+          "size": 279,
+          "sha256": "d2372e9f0f25ace4f64b52bb2c6633960e8b2d05f202cbf7b4df692153308b72",
+          "expected": "expected/basic-035.bin"
+        },
+        "mini-23": {
+          "size": 280,
+          "sha256": "a0e62522884056923bb435842d2e90d69530b131575fc1a695448f65bfe913d8",
+          "expected": "expected/basic-036.bin"
+        },
+        "mini-24": {
+          "size": 281,
+          "sha256": "3bec37222d26a0d90723bc2be54002b795eb1f8192f5499d358a5f634f61b8c7",
+          "expected": "expected/basic-037.bin"
+        },
+        "mini-25": {
+          "size": 282,
+          "sha256": "057f2ad39e936e5df5ab124760199e7a39be821e4a4292a1056d2d76ff027483",
+          "expected": "expected/basic-038.bin"
+        },
+        "mini-26": {
+          "size": 283,
+          "sha256": "2d75224595ef50195c2561ed6601aa74c3987845dc68b58027ad8ae51c98e595",
+          "expected": "expected/basic-039.bin"
+        },
+        "mini-27": {
+          "size": 284,
+          "sha256": "6cf87fa29568d2dcad044666d9c5041b532b8ec68a4f8e1a4875054d3dcb6841",
+          "expected": "expected/basic-040.bin"
+        },
+        "mini-28": {
+          "size": 285,
+          "sha256": "fe4e76f3873e1aa036843df2e529a30a873a83e0f2b93ae3e1a2fe5c76261e9c",
+          "expected": "expected/basic-041.bin"
+        },
+        "mini-29": {
+          "size": 286,
+          "sha256": "99ad24548882774673887916be55afdd702266ce4edcb94a56434ab8f6805d32",
+          "expected": "expected/basic-042.bin"
+        },
+        "mini-30": {
+          "size": 287,
+          "sha256": "a82ff7d16d44157a29d3f5739afc7e0a811a56ffdc4009c95ec1249298f41f6e",
+          "expected": "expected/basic-043.bin"
+        },
+        "mini-31": {
+          "size": 288,
+          "sha256": "0aa5305b6f2bba7608dfe20e2740660e678d2b2bb8751cad34b62606f130ae6b",
+          "expected": "expected/basic-044.bin"
+        },
+        "mini-32": {
+          "size": 289,
+          "sha256": "e3f3c9c8e3b7fd4482bb0e4739b4ed9535acee02508afce7a1f794af4fbfe4c7",
+          "expected": "expected/basic-045.bin"
+        },
+        "mini-33": {
+          "size": 290,
+          "sha256": "59b4c659b5ed1d83f6467c3ab745d01fba4c36160d70ad602b4e27d5ac80ee01",
+          "expected": "expected/basic-046.bin"
+        },
+        "mini-34": {
+          "size": 291,
+          "sha256": "d077e7129d37b388057617bc8655c4cbb7f942e6c3d4e124a169e1cb87519c11",
+          "expected": "expected/basic-047.bin"
+        },
+        "mini-35": {
+          "size": 292,
+          "sha256": "c55e8b79ee00f01032510d20ec10c750c77653d1309d71a5e57c48092e3cbbfe",
+          "expected": "expected/basic-048.bin"
+        },
+        "mini-36": {
+          "size": 293,
+          "sha256": "1600ecfc8d285ca12b206d9eba0f47950e745d79b4c3f6a2895e0189804f4165",
+          "expected": "expected/basic-049.bin"
+        },
+        "mini-37": {
+          "size": 294,
+          "sha256": "1d416b77cfd4546eef69b1888662a2153f1ff155b74cfa7b97265b12e5ebc001",
+          "expected": "expected/basic-050.bin"
+        },
+        "mini-38": {
+          "size": 295,
+          "sha256": "7d7b0c61df8b117c48076a5dac1a745a1a3d80d9934bc50ab6501d7a60d144c1",
+          "expected": "expected/basic-051.bin"
+        },
+        "mini-39": {
+          "size": 296,
+          "sha256": "f346d5c33e94ef29137bf12450942db4b7a3f53788233b59f2b27ee91ef039fb",
+          "expected": "expected/basic-052.bin"
+        }
+      },
+      "directories": [
+        "Empty",
+        "Nested",
+        "Nested/Deeper"
+      ],
+      "archive_sha256": "fc1bdf24fbe9f7d2754a766855e04b1e7b9402f9cec160dada3ce08f92fe0ef5",
+      "sector_size": 512,
+      "fat_sectors": 4,
+      "difat_sectors": 0,
+      "directory_sectors": 14,
+      "mini_fat_start": 365
+    },
+    "minifat-zero.cfb": {
+      "label": "basic",
+      "files": {
+        "big.bin": {
+          "size": 180123,
+          "sha256": "ea4442121950b5d5b2eb4f1f37d4a7cd214cba1851b9cd81ed6ce57a35c6fb16",
+          "expected": "expected/basic-003.bin"
+        },
+        "b4096": {
+          "size": 4096,
+          "sha256": "695fb69684bbdf7f0df73d0cbcf84b46104edfe6504fd3a1dcbd340f628f8d8a",
+          "expected": "expected/basic-004.bin"
+        },
+        "b4095": {
+          "size": 4095,
+          "sha256": "690a7d5c71f11a81ec008f3e90936a442a29fa2ee93bf2e8bf3c7576bec48010",
+          "expected": "expected/basic-005.bin"
+        },
+        "b64": {
+          "size": 64,
+          "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764",
+          "expected": "expected/basic-006.bin"
+        },
+        "b65": {
+          "size": 65,
+          "sha256": "c0a0263ae1ab4e9dda9cd2ed6c44b23ee6ff75c90c640185f462fad7f24fcd6f",
+          "expected": "expected/basic-007.bin"
+        },
+        "zero": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected": "expected/basic-008.bin"
+        },
+        "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN": {
+          "size": 8,
+          "sha256": "0d4904beb789954aa96610ded96dc49d8be4b45b4a4cb01a7aee94e0bcd5113e",
+          "expected": "expected/basic-009.bin"
+        },
+        "Nested/Deeper/测试🚀": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-010.bin"
+        },
+        "Nested/inner.bin": {
+          "size": 8201,
+          "sha256": "a3c1f6b35210bc8f284facc2c095f665f427d5f7937b9cb6db5f1d4ab6b7962c",
+          "expected": "expected/basic-011.bin"
+        },
+        "[5]SummaryInformation": {
+          "size": 27,
+          "sha256": "1aae757feedda6cd0f39f7080182a965aec3880024c1e89e9a436f474f329e35",
+          "expected": "expected/basic-012.bin"
+        },
+        "mini-00": {
+          "size": 257,
+          "sha256": "ff865d0a2d6375810f5974691d380646ca86ad122b3a53b4eac1c110dc88e859",
+          "expected": "expected/basic-013.bin"
+        },
+        "mini-01": {
+          "size": 258,
+          "sha256": "cc050a50b4b285e36ca20f4d2b63470f997106516fef7ece506a93da67cd8a7f",
+          "expected": "expected/basic-014.bin"
+        },
+        "mini-02": {
+          "size": 259,
+          "sha256": "84f59989386ad979e1447297717e56ee81cebead25b0bea7ead15fdcfd14bab4",
+          "expected": "expected/basic-015.bin"
+        },
+        "mini-03": {
+          "size": 260,
+          "sha256": "2e8a008c4fe7dfc0b0c84e933cd9055a17ed879698d3148fe182952ccebb5eac",
+          "expected": "expected/basic-016.bin"
+        },
+        "mini-04": {
+          "size": 261,
+          "sha256": "052a51ba758a37bc492eb4e6f3773a528f5127f8c506b3486a73bb7be12caea4",
+          "expected": "expected/basic-017.bin"
+        },
+        "mini-05": {
+          "size": 262,
+          "sha256": "6785e83966412b4dd37e5b9eb71d5da00c23f67e034720a2fbc4f502f920aee0",
+          "expected": "expected/basic-018.bin"
+        },
+        "mini-06": {
+          "size": 263,
+          "sha256": "10d08b482138c3daa5ffa4becf3f963d03ec44d31d1bae59b5d21f59b6150701",
+          "expected": "expected/basic-019.bin"
+        },
+        "mini-07": {
+          "size": 264,
+          "sha256": "7b487c96d76490cd6fac63846a218395f0b46effa74273edcf4af4934941293a",
+          "expected": "expected/basic-020.bin"
+        },
+        "mini-08": {
+          "size": 265,
+          "sha256": "f109ebf94ee83ecbaf90f950e7bc425afb3c07a5a7b20cec26389353fd89b617",
+          "expected": "expected/basic-021.bin"
+        },
+        "mini-09": {
+          "size": 266,
+          "sha256": "3cb41eb34f0af3750240a62f863cd98e1f238f4b2b2348b522d68cb364dfb21e",
+          "expected": "expected/basic-022.bin"
+        },
+        "mini-10": {
+          "size": 267,
+          "sha256": "4973a55e1c33734d16836e3807046d2179a691025b998424c37be19b8459298d",
+          "expected": "expected/basic-023.bin"
+        },
+        "mini-11": {
+          "size": 268,
+          "sha256": "8e7740d413b3972784cac986a302ecdf7b4b729626575fae92dcb6ee77c41d35",
+          "expected": "expected/basic-024.bin"
+        },
+        "mini-12": {
+          "size": 269,
+          "sha256": "599012eccfcca40da5159444c06beb0e507058d46c6cba598c699a0020b0a986",
+          "expected": "expected/basic-025.bin"
+        },
+        "mini-13": {
+          "size": 270,
+          "sha256": "fe73d6e5a1622349c3d60ac561df4185c0a4a1273d526f60d99be3a1495498e6",
+          "expected": "expected/basic-026.bin"
+        },
+        "mini-14": {
+          "size": 271,
+          "sha256": "0304c0f5896ec575ddfa3e37d8f671b16221b0c19e0fdbc006baa7f12b9024e3",
+          "expected": "expected/basic-027.bin"
+        },
+        "mini-15": {
+          "size": 272,
+          "sha256": "acf21d89f96fb4729c078fa999978430a746ba404c8affd8ef23dc168b6d7264",
+          "expected": "expected/basic-028.bin"
+        },
+        "mini-16": {
+          "size": 273,
+          "sha256": "fffa2219eb0e072f70a655bbfc5c19511c82c5997bfdb4868fbccae65dc01126",
+          "expected": "expected/basic-029.bin"
+        },
+        "mini-17": {
+          "size": 274,
+          "sha256": "29aa1cfcf5f4f33d33d1e08ac2a582281a06bc74430cbb13a5a15d0ebb7b96ab",
+          "expected": "expected/basic-030.bin"
+        },
+        "mini-18": {
+          "size": 275,
+          "sha256": "0bc67e12a331ddb1360461e0c36270736b8273092c7047f69f60032b231d7cb5",
+          "expected": "expected/basic-031.bin"
+        },
+        "mini-19": {
+          "size": 276,
+          "sha256": "b59e943b28cceefb3a5a96797b416e5be2e488331933f7e1ee571ef180ba166c",
+          "expected": "expected/basic-032.bin"
+        },
+        "mini-20": {
+          "size": 277,
+          "sha256": "6b2e00834dab73b4700a1a8daabbbcffe42d264c55352f5ce549e43a53a053ff",
+          "expected": "expected/basic-033.bin"
+        },
+        "mini-21": {
+          "size": 278,
+          "sha256": "c4f714655077b969fac07c505d1e76e27e2e05448b4030d46f08d4b0991badf8",
+          "expected": "expected/basic-034.bin"
+        },
+        "mini-22": {
+          "size": 279,
+          "sha256": "d2372e9f0f25ace4f64b52bb2c6633960e8b2d05f202cbf7b4df692153308b72",
+          "expected": "expected/basic-035.bin"
+        },
+        "mini-23": {
+          "size": 280,
+          "sha256": "a0e62522884056923bb435842d2e90d69530b131575fc1a695448f65bfe913d8",
+          "expected": "expected/basic-036.bin"
+        },
+        "mini-24": {
+          "size": 281,
+          "sha256": "3bec37222d26a0d90723bc2be54002b795eb1f8192f5499d358a5f634f61b8c7",
+          "expected": "expected/basic-037.bin"
+        },
+        "mini-25": {
+          "size": 282,
+          "sha256": "057f2ad39e936e5df5ab124760199e7a39be821e4a4292a1056d2d76ff027483",
+          "expected": "expected/basic-038.bin"
+        },
+        "mini-26": {
+          "size": 283,
+          "sha256": "2d75224595ef50195c2561ed6601aa74c3987845dc68b58027ad8ae51c98e595",
+          "expected": "expected/basic-039.bin"
+        },
+        "mini-27": {
+          "size": 284,
+          "sha256": "6cf87fa29568d2dcad044666d9c5041b532b8ec68a4f8e1a4875054d3dcb6841",
+          "expected": "expected/basic-040.bin"
+        },
+        "mini-28": {
+          "size": 285,
+          "sha256": "fe4e76f3873e1aa036843df2e529a30a873a83e0f2b93ae3e1a2fe5c76261e9c",
+          "expected": "expected/basic-041.bin"
+        },
+        "mini-29": {
+          "size": 286,
+          "sha256": "99ad24548882774673887916be55afdd702266ce4edcb94a56434ab8f6805d32",
+          "expected": "expected/basic-042.bin"
+        },
+        "mini-30": {
+          "size": 287,
+          "sha256": "a82ff7d16d44157a29d3f5739afc7e0a811a56ffdc4009c95ec1249298f41f6e",
+          "expected": "expected/basic-043.bin"
+        },
+        "mini-31": {
+          "size": 288,
+          "sha256": "0aa5305b6f2bba7608dfe20e2740660e678d2b2bb8751cad34b62606f130ae6b",
+          "expected": "expected/basic-044.bin"
+        },
+        "mini-32": {
+          "size": 289,
+          "sha256": "e3f3c9c8e3b7fd4482bb0e4739b4ed9535acee02508afce7a1f794af4fbfe4c7",
+          "expected": "expected/basic-045.bin"
+        },
+        "mini-33": {
+          "size": 290,
+          "sha256": "59b4c659b5ed1d83f6467c3ab745d01fba4c36160d70ad602b4e27d5ac80ee01",
+          "expected": "expected/basic-046.bin"
+        },
+        "mini-34": {
+          "size": 291,
+          "sha256": "d077e7129d37b388057617bc8655c4cbb7f942e6c3d4e124a169e1cb87519c11",
+          "expected": "expected/basic-047.bin"
+        },
+        "mini-35": {
+          "size": 292,
+          "sha256": "c55e8b79ee00f01032510d20ec10c750c77653d1309d71a5e57c48092e3cbbfe",
+          "expected": "expected/basic-048.bin"
+        },
+        "mini-36": {
+          "size": 293,
+          "sha256": "1600ecfc8d285ca12b206d9eba0f47950e745d79b4c3f6a2895e0189804f4165",
+          "expected": "expected/basic-049.bin"
+        },
+        "mini-37": {
+          "size": 294,
+          "sha256": "1d416b77cfd4546eef69b1888662a2153f1ff155b74cfa7b97265b12e5ebc001",
+          "expected": "expected/basic-050.bin"
+        },
+        "mini-38": {
+          "size": 295,
+          "sha256": "7d7b0c61df8b117c48076a5dac1a745a1a3d80d9934bc50ab6501d7a60d144c1",
+          "expected": "expected/basic-051.bin"
+        },
+        "mini-39": {
+          "size": 296,
+          "sha256": "f346d5c33e94ef29137bf12450942db4b7a3f53788233b59f2b27ee91ef039fb",
+          "expected": "expected/basic-052.bin"
+        }
+      },
+      "directories": [
+        "Empty",
+        "Nested",
+        "Nested/Deeper"
+      ],
+      "archive_sha256": "3b4144b0989d0abc73d6761c92a6d2babc4289eddbeca9885c79022d68d871a1",
+      "sector_size": 512,
+      "fat_sectors": 4,
+      "difat_sectors": 0,
+      "directory_sectors": 14,
+      "mini_fat_start": 0
+    }
+  }
+}

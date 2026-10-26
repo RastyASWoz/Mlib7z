@@ -1,0 +1,175 @@
+{
+  "generator": "RAR 7.23 x64   Copyright (c) 1993-2026 Alexander Roshal   27 Jun 2026",
+  "generator_sha256": "f561764bc3e9ed208744321a89a819b562edeaf06e203c02a06976121fda1991",
+  "cases": {
+    "default.rar": {
+      "archive_sha256": "5135b24b490b98f0966d8fc815a24b61d856f501c4e2f4e30a5e01e5ec20c4f0",
+      "switches": [],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "solid.rar": {
+      "archive_sha256": "06b9eda9322c5bb2121239966adabaf829160d4ad66b132e6c74377d3e36a5f1",
+      "switches": [
+        "-s"
+      ],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "encrypted.rar": {
+      "archive_sha256": "92ec9b19e5a47424536c7ca46085b1e78c0c5c6d868de268f7361c14c7680f54",
+      "switches": [
+        "-s",
+        "-p密钥😀-rar"
+      ],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar"
+    },
+    "headers.rar": {
+      "archive_sha256": "4fcd03498a910bb0b1f1e1d2e2ca3fda838f7548e72b6ff525eb97be8b484c20",
+      "switches": [
+        "-hp密钥😀-rar"
+      ],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ],
+      "password": "密钥😀-rar"
+    },
+    "blake.rar": {
+      "archive_sha256": "3895b0f8aef3217a68f4406b93245103b0ed3be90d09a8937679464ae88e5204",
+      "switches": [
+        "-htb"
+      ],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    },
+    "stored.rar": {
+      "archive_sha256": "74563904fe561415477e603e06739738d1b3e3b0ed36c9b48977f93ce74c828f",
+      "switches": [
+        "-m0"
+      ],
+      "files": {
+        "long.bin": {
+          "bytes": 1350074,
+          "sha256": "048e3a408edbbee9d322fd4faef0b2c87bb232888fe64a59cda24a1bb1efec5f"
+        },
+        "nested/分支😀.bin": {
+          "bytes": 100000,
+          "sha256": "ab6cb2fe70b4828b058a1a47e3dacbbf16f1a5c220e576930c2ed7ff046a4f62"
+        },
+        "same.bin": {
+          "bytes": 600037,
+          "sha256": "1b8343ffeaec668af310d5ddbfae14f595d53a5006fc8f707e746168555a4a87"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "directories": [
+        "empty-dir",
+        "nested"
+      ]
+    }
+  }
+}

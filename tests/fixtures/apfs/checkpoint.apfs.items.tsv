@@ -1,0 +1,5 @@
+F	hello.txt	checkpoint.apfs.0.raw.xz
+F	empty	checkpoint.apfs.1.raw.xz
+D	folder	-
+F	folder/中文-🚀.bin	checkpoint.apfs.3.raw.xz
+A	folder/中文-🚀.bin:myxattr	checkpoint.apfs.4.raw.xz

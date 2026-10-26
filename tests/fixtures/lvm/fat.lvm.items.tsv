@@ -1,0 +1,3 @@
+system.img	fat.lvm.0.raw.xz
+pv_pv0.img	fat.lvm.1.raw.xz
+meta.txt	fat.lvm.2.raw.xz

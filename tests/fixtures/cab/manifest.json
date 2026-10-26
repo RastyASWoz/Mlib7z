@@ -1,0 +1,132 @@
+{
+  "generator": "Windows makecab.exe",
+  "generator_sha256": "070a98b4f7c03f99048a10f490d5916a9a98417e0d0de2c414c76b3dd00cb35e",
+  "cases": {
+    "stored.cab": {
+      "sha256": "e30d7ebf97dcd59fdb4bcfdfd01b58d582626534ab1ff729573dee774d52d6b7",
+      "method": "stored",
+      "folders": 1,
+      "dictionary_bits": null,
+      "reserved": false,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "mszip.cab": {
+      "sha256": "790976c29aab37a8c4705deb202d187fbe65ca3a88e177254014afcb55ff9910",
+      "method": "MSZIP",
+      "folders": 1,
+      "dictionary_bits": null,
+      "reserved": false,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "lzx.cab": {
+      "sha256": "c26d31f876997d0679e5f1fa07f124710c9607459d44a5c5e7308e1c3baa1870",
+      "method": "LZX",
+      "folders": 1,
+      "dictionary_bits": 21,
+      "reserved": false,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "folders.cab": {
+      "sha256": "26df06b60cb416bf3dd6835f549c526a20f91f7c7c1d34ef86f644673218ef50",
+      "method": "LZX",
+      "folders": 2,
+      "dictionary_bits": 21,
+      "reserved": false,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "lzx-small-window.cab": {
+      "sha256": "9ccd2b96f2b58d0f92ea40ab7257fdd5c9f42765e09bd9f6ad8ac6c282dec8ae",
+      "method": "LZX",
+      "folders": 1,
+      "dictionary_bits": 15,
+      "reserved": false,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "reserved.cab": {
+      "sha256": "1c54f3c019c5e1ca35b43f1308183ffbf51740b2dbba99f6c0a0bb2cfd1c0d31",
+      "method": "MSZIP",
+      "folders": 1,
+      "dictionary_bits": null,
+      "reserved": true,
+      "files": {
+        "first.bin": {
+          "bytes": 150000,
+          "sha256": "8bea329672fda5ec01a9be51c5592cb53fa5a483c506f8965df0f53ca07a2352"
+        },
+        "nested/second.bin": {
+          "bytes": 124003,
+          "sha256": "5125ec2504afff39498f7d35f22abfe1b2a01ed8f75b3569dddd33ec7106a249"
+        },
+        "empty.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    }
+  }
+}

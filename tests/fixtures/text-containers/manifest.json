@@ -1,0 +1,393 @@
+{
+  "cases": {
+    "rfc-empty.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "0040f94d11d0039505328a90b2ff48968db873e9e7967307631bf40ef5679275",
+      "reference": false,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-empty": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "address": null,
+          "oracle": "rfc-empty.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-f.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "7a8fba58d087a067fe389412a308d6f117547534d35bd70453607319d7f02dcf",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-f": {
+          "size": 1,
+          "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+          "address": null,
+          "oracle": "rfc-f.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-fo.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "fa039d984014f656aed59188e4345d8f61cc8ae20c898cd5bf991f4de8198e65",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-fo": {
+          "size": 2,
+          "sha256": "9c3aee7110b787f0fb5f81633a36392bd277ea945d44c874a9a23601aefe20cf",
+          "address": null,
+          "oracle": "rfc-fo.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-foo.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "1ec05c582bd43e6aab9344c4bd94bae0d5ea5e8dbbe31d700bccff2d772c05b2",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-foo": {
+          "size": 3,
+          "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+          "address": null,
+          "oracle": "rfc-foo.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-foob.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "f02bb519e5b6d7b09dd83305c34bca9dfe899c37290bc2d34ead41fc1fc0038c",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-foob": {
+          "size": 4,
+          "sha256": "a7452118bfc838ee7b2aac14a8bc88c50a1ae4620903c4f8cdd327bb79961899",
+          "address": null,
+          "oracle": "rfc-foob.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-fooba.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "fce2e18852d9a3ba0edff9dd41a3c5ec278bbda8f2926c520aed99483fddcd09",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-fooba": {
+          "size": 5,
+          "sha256": "41cbe1a87981490351ccad5346d96da0ac10678670b31fc0ab209aed1b5bc515",
+          "address": null,
+          "oracle": "rfc-fooba.b64.0.raw.xz"
+        }
+      }
+    },
+    "rfc-foobar.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "a58ded8b9b5c7998bf21fb42466ee5bdcfc753ad36ba33968202c471b871b0ec",
+      "reference": true,
+      "producer": "Python base64 / RFC 4648 vectors",
+      "files": {
+        "rfc-foobar": {
+          "size": 6,
+          "sha256": "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2",
+          "address": null,
+          "oracle": "rfc-foobar.b64.0.raw.xz"
+        }
+      }
+    },
+    "binary.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "878ad8d97ed9e2dbcc36aa20bccfe2f922f98bd5bbfaae5a51d879d6582ac057",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "binary": {
+          "size": 768,
+          "sha256": "f3a25aa93aa2fbba28d79260535bbd6a5eb0fc1c24a8b0f04e12b484c1dfe363",
+          "address": null,
+          "oracle": "binary.b64.0.raw.xz"
+        }
+      }
+    },
+    "spaces.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "e2d67c2cb6f875a9ef439f2cc8289639026609316b1fde74eb46023f46c2844e",
+      "reference": false,
+      "producer": "independent Python construction",
+      "files": {
+        "spaces": {
+          "size": 1,
+          "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+          "address": null,
+          "oracle": "spaces.b64.0.raw.xz"
+        }
+      }
+    },
+    "nbsp.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "f52d571a988d7d5a6632ded2be387e893fb7d2345289cb9fb806d0b6f72b6f01",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "nbsp": {
+          "size": 6,
+          "sha256": "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2",
+          "address": null,
+          "oracle": "nbsp.b64.0.raw.xz"
+        }
+      }
+    },
+    "gnu-large.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "3f1901cd84b79a6f91def135a1bff62e86a19f7c3d46f7456e09162bee14cad0",
+      "reference": true,
+      "producer": "GNU base64 9.4 + Python independent decode",
+      "files": {
+        "gnu-large": {
+          "size": 200037,
+          "sha256": "bda283b886d28a0c092da213780cd0d8f2966b48df7ddfa66850410b08b994d6",
+          "address": null,
+          "oracle": "gnu-large.b64.0.raw.xz"
+        }
+      }
+    },
+    "nested.zip.b64.xz": {
+      "format": "Base64",
+      "archive_sha256": "bc8313563800613af3d155bdcbeb592a6a2df34c36c4930ad02b24394ffe166d",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "nested.zip": {
+          "size": 153,
+          "sha256": "5893567a1768075690675f9b20a290fa59c687e849365fd4cd6eb974278bf044",
+          "address": null,
+          "oracle": "nested.zip.b64.0.raw.xz"
+        }
+      }
+    },
+    "objcopy.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "9314a773ca74910f9240fb8f5ac396eb0ff029e3313b17a6ebba09add22ebd5b",
+      "reference": false,
+      "producer": "GNU objcopy 2.42",
+      "files": {
+        "objcopy": {
+          "size": 200037,
+          "sha256": "bda283b886d28a0c092da213780cd0d8f2966b48df7ddfa66850410b08b994d6",
+          "address": 134283248,
+          "oracle": "objcopy.ihex.0.raw.xz"
+        }
+      }
+    },
+    "segment.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "f6ccd81a14fe85b9148cf8f571b325ff736ed3e9a34e2f75adb7b9cc465c2863",
+      "reference": false,
+      "producer": "independent Python construction",
+      "files": {
+        "segment": {
+          "size": 15,
+          "sha256": "79fc75dee6cca952e65ad4ece085db588a1aceda6e09f1a4780218572488c6ef",
+          "address": 74646,
+          "oracle": "segment.ihex.0.raw.xz"
+        }
+      }
+    },
+    "gaps.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "dda599670e031a1a21b380cde9f17eb6c6b671e33916b994f185a34a0a642ce7",
+      "reference": false,
+      "producer": "independent Python construction",
+      "files": {
+        "0": {
+          "size": 5,
+          "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+          "address": 0,
+          "oracle": "gaps.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 6,
+          "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4",
+          "address": 16384,
+          "oracle": "gaps.ihex.1.raw.xz"
+        },
+        "2": {
+          "size": 5,
+          "sha256": "b1e99324505bd32da0e1f85dcf5e19a09db0481e8a15f62c41eb320304a8e927",
+          "address": 2557891634,
+          "oracle": "gaps.ihex.2.raw.xz"
+        }
+      }
+    },
+    "order-overlap.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "d52a8d1a0dd228f704cbaf0607711312bcf7dab5ae2b72af06c3d5bf6e135197",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "0": {
+          "size": 4,
+          "sha256": "e12e115acf4552b2568b55e93cbd39394c4ef81c82447fafc997882a02d23677",
+          "address": 256,
+          "oracle": "order-overlap.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 3,
+          "sha256": "6c1ff09db3a73dc4a854f695d20d174a848d55f2d743bab2ee1f8fc75be454f3",
+          "address": 16,
+          "oracle": "order-overlap.ihex.1.raw.xz"
+        },
+        "2": {
+          "size": 2,
+          "sha256": "90ec58127ec472ffb7e3f90c3ee320f8bb1dc6bc64a48143e6d91f7d9a6de236",
+          "address": 258,
+          "oracle": "order-overlap.ihex.2.raw.xz"
+        }
+      }
+    },
+    "max-record.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "2f6d592e7ba1ae2b9c54e1ad9f0d24bda71ae83c64551f581658b2f9b5efeb88",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "max-record": {
+          "size": 259,
+          "sha256": "3c334a7bfc665a55c924b29c2749a9d1f610347b91807a2c04b04b3b5f8d51a6",
+          "address": 512,
+          "oracle": "max-record.ihex.0.raw.xz"
+        }
+      }
+    },
+    "top-address.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "9500a46b3d1a16d97c25f12ea3c25d43567dd3c31a63f0aec1d716aa2f212192",
+      "reference": false,
+      "producer": "independent Python construction",
+      "files": {
+        "top-address": {
+          "size": 16,
+          "sha256": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
+          "address": 4294967280,
+          "oracle": "top-address.ihex.0.raw.xz"
+        }
+      }
+    },
+    "lowercase.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "8f094989ffc7baaba68f469c373081f7d6bd8b108de5e6a698ec80f73b259ccc",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {
+        "lowercase": {
+          "size": 9,
+          "sha256": "46ede93b09bfe7da5d11716d8e00be347779c5e12c8ae9a93d533ecf9b248180",
+          "address": 32,
+          "oracle": "lowercase.ihex.0.raw.xz"
+        }
+      }
+    },
+    "empty.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "d1509d68d8d744029a819dcf164c3e438b86983c61fe057b7a47437b21563c8a",
+      "reference": true,
+      "producer": "independent Python construction",
+      "files": {}
+    },
+    "prefixed-objcopy.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "02fd72c99cb789fcf5e14c87fab87bc03347864e7ac4c0f35cfb3209fbd83d4f",
+      "reference": true,
+      "producer": "independent prefix + GNU objcopy 2.42",
+      "files": {
+        "0": {
+          "size": 3,
+          "sha256": "695252f664b93b2375fc1738693a32a19e8c722fe14e81a3d80cc5b85a923da0",
+          "address": 28672,
+          "oracle": "prefixed-objcopy.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 200037,
+          "sha256": "bda283b886d28a0c092da213780cd0d8f2966b48df7ddfa66850410b08b994d6",
+          "address": 134283248,
+          "oracle": "prefixed-objcopy.ihex.1.raw.xz"
+        }
+      }
+    },
+    "prefixed-segment.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "2dd50280605ba3e8ff035679f0a804fec7df84ca31e59f96c9444c7201e93779",
+      "reference": true,
+      "producer": "independent prefix + independent Python construction",
+      "files": {
+        "0": {
+          "size": 3,
+          "sha256": "695252f664b93b2375fc1738693a32a19e8c722fe14e81a3d80cc5b85a923da0",
+          "address": 28672,
+          "oracle": "prefixed-segment.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 15,
+          "sha256": "79fc75dee6cca952e65ad4ece085db588a1aceda6e09f1a4780218572488c6ef",
+          "address": 74646,
+          "oracle": "prefixed-segment.ihex.1.raw.xz"
+        }
+      }
+    },
+    "prefixed-gaps.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "66552fef2c0afb68271b500dc4f2517a44a90a3c5cb9d91cf6d9fb7c94b7de63",
+      "reference": true,
+      "producer": "independent prefix + independent Python construction",
+      "files": {
+        "0": {
+          "size": 3,
+          "sha256": "695252f664b93b2375fc1738693a32a19e8c722fe14e81a3d80cc5b85a923da0",
+          "address": 28672,
+          "oracle": "prefixed-gaps.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 5,
+          "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+          "address": 0,
+          "oracle": "prefixed-gaps.ihex.1.raw.xz"
+        },
+        "2": {
+          "size": 6,
+          "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4",
+          "address": 16384,
+          "oracle": "prefixed-gaps.ihex.2.raw.xz"
+        },
+        "3": {
+          "size": 5,
+          "sha256": "b1e99324505bd32da0e1f85dcf5e19a09db0481e8a15f62c41eb320304a8e927",
+          "address": 2557891634,
+          "oracle": "prefixed-gaps.ihex.3.raw.xz"
+        }
+      }
+    },
+    "prefixed-top-address.ihex.xz": {
+      "format": "IHex",
+      "archive_sha256": "fb3adb2a1d7b2f7c89269e7e6107024d44e415e89410fcf7bd5b6355e59813d9",
+      "reference": true,
+      "producer": "independent prefix + independent Python construction",
+      "files": {
+        "0": {
+          "size": 3,
+          "sha256": "695252f664b93b2375fc1738693a32a19e8c722fe14e81a3d80cc5b85a923da0",
+          "address": 28672,
+          "oracle": "prefixed-top-address.ihex.0.raw.xz"
+        },
+        "1": {
+          "size": 16,
+          "sha256": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
+          "address": 4294967280,
+          "oracle": "prefixed-top-address.ihex.1.raw.xz"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "generator": "Independent Python partition tables, known FAT payloads, reference-validated",
+  "cases": {
+    "mbr-512.img.xz": {
+      "archive_sha256": "c2cedddccdbfa4c4c0e7f223b97708c28dca7ffe7ab2ec240b7073556663ae44",
+      "image_sha256": "411a97ae9944f475bb254911fcec5d55ecc2e20212f3e207961a9c0f4486d308",
+      "image_bytes": 11534336,
+      "files": {
+        "0.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "1.fat": {
+          "bytes": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "format": "MBR",
+      "sector_size": 512
+    },
+    "mbr-4096.img.xz": {
+      "archive_sha256": "13ac005a83dbf921fedfcb0a4c263a775a022dd992c09840c8681044010560a3",
+      "image_sha256": "48beaf7ffe962935c875a07a1fa289d13ae2d297589755501c107ef4e72f3122",
+      "image_bytes": 11534336,
+      "files": {
+        "0.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "1.fat": {
+          "bytes": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "format": "MBR",
+      "sector_size": 4096
+    },
+    "mbr-extended.img.xz": {
+      "archive_sha256": "6428ba62cee1cf599de113e1270343228fa72a82ec63bd03fc0d32b15c09a7d8",
+      "image_sha256": "82755eb369c07daeabd0e2f006eaacff3e176cd3b975870ae095d6799408ce58",
+      "image_bytes": 15728640,
+      "files": {
+        "0.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "1.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "2.fat": {
+          "bytes": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "format": "MBR",
+      "sector_size": 512,
+      "extended_lba": 6144,
+      "second_ebr_lba": 12288
+    },
+    "gpt-512.img.xz": {
+      "archive_sha256": "c5b177496634b122da3cd826f7f325e2dbac638cf35938ab3d47d6252ee71c23",
+      "image_sha256": "9604d8f886beb1d701ff9f9893aacfffd1e663f618cbd367dadfbdfc5efcf633",
+      "image_bytes": 11551232,
+      "files": {
+        "0.System😀.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "1.Data.fat": {
+          "bytes": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "format": "GPT",
+      "sector_size": 512,
+      "primary_table_lba": 2,
+      "backup_lba": 22560
+    },
+    "gpt-4096.img.xz": {
+      "archive_sha256": "12457cc892b558b648da8c5babf366cffb94f062aaef9ed2de000bc21c80d8af",
+      "image_sha256": "faf9942f6868f7e429d4410da55de8b364e0a6dc98e4a5cb5936ca24d065b442",
+      "image_bytes": 11554816,
+      "files": {
+        "0.System😀.fat": {
+          "bytes": 1474560,
+          "sha256": "b3389f043bf73fab236230f65c9badec763f47307008ca56fdf49e112b50b986"
+        },
+        "1.Data.fat": {
+          "bytes": 8388608,
+          "sha256": "aff00772d6020f8be09a9d2bcf03c5914c4a6b331fb1cae4048df77bb7e1f237"
+        }
+      },
+      "format": "GPT",
+      "sector_size": 4096,
+      "primary_table_lba": 2,
+      "backup_lba": 2820
+    }
+  }
+}

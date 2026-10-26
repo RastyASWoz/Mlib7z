@@ -1,0 +1,315 @@
+--- upstream/lzfse_decode_base.c
++++ vendor/lzfse_decode_base.c
+@@ -85,18 +85,18 @@
+   out->n_literals = get_field(v0, 0, 20);
+   out->n_literal_payload_bytes = get_field(v0, 20, 20);
+   out->literal_bits = (int)get_field(v0, 60, 3) - 7;
+-  out->literal_state[0] = get_field(v1, 0, 10);
+-  out->literal_state[1] = get_field(v1, 10, 10);
+-  out->literal_state[2] = get_field(v1, 20, 10);
+-  out->literal_state[3] = get_field(v1, 30, 10);
++  out->literal_state[0] = (uint16_t)get_field(v1, 0, 10);
++  out->literal_state[1] = (uint16_t)get_field(v1, 10, 10);
++  out->literal_state[2] = (uint16_t)get_field(v1, 20, 10);
++  out->literal_state[3] = (uint16_t)get_field(v1, 30, 10);
+ 
+   // L,M,D state
+   out->n_matches = get_field(v0, 40, 20);
+   out->n_lmd_payload_bytes = get_field(v1, 40, 20);
+   out->lmd_bits = (int)get_field(v1, 60, 3) - 7;
+-  out->l_state = get_field(v2, 32, 10);
+-  out->m_state = get_field(v2, 42, 10);
+-  out->d_state = get_field(v2, 52, 10);
++  out->l_state = (uint16_t)get_field(v2, 32, 10);
++  out->m_state = (uint16_t)get_field(v2, 42, 10);
++  out->d_state = (uint16_t)get_field(v2, 52, 10);
+ 
+   // Total payload size
+   out->n_payload_bytes =
+@@ -127,7 +127,7 @@
+ 
+     // Decode and store value
+     int nbits = 0;
+-    dst[i] = lzfse_decode_v1_freq_value(accum, &nbits);
++    dst[i] = (uint16_t)lzfse_decode_v1_freq_value(accum, &nbits);
+ 
+     if (nbits > accum_nbits)
+       return -1; // failed
+@@ -196,7 +196,7 @@
+     }
+     L = fse_value_decode(&l_state, bs->l_decoder, &in);
+     assert(l_state < LZFSE_ENCODE_L_STATES);
+-    if ((lit + L) >= (bs->literals + LZFSE_LITERALS_PER_BLOCK + 64)) {
++    if (L < 0 || L > bs->literal_end - lit) {
+       return LZFSE_STATUS_ERROR;
+     }
+     res = fse_in_flush2(&in, &src, src_start);
+@@ -265,11 +265,11 @@
+       //  L, and report that the destination buffer is full. Note that
+       //  we always write right up to the end of the destination buffer.
+       else {
+-        for (size_t i = 0; i < remaining_bytes; i++)
++        for (size_t i = 0; i < (size_t)remaining_bytes; i++)
+           dst[i] = lit[i];
+         dst += remaining_bytes;
+         lit += remaining_bytes;
+-        L -= remaining_bytes;
++        L -= (int32_t)remaining_bytes;
+         goto DestinationBufferIsFull;
+       }
+       //  The match goes just like the literal does. We copy as much as
+@@ -291,10 +291,10 @@
+                  //
+                  // But we still set M = 0, to maintain the post-condition.
+       } else {
+-        for (size_t i = 0; i < remaining_bytes; i++)
++        for (size_t i = 0; i < (size_t)remaining_bytes; i++)
+           dst[i] = dst[i - D];
+         dst += remaining_bytes;
+-        M -= remaining_bytes;
++        M -= (int32_t)remaining_bytes;
+       DestinationBufferIsFull:
+         //  Because we want to be able to resume decoding where we've left
+         //  off (even in the middle of a literal or match), we need to
+@@ -325,6 +325,7 @@
+   //  Because we've finished with the whole block, we don't need to update
+   //  any of the blockstate fields; they will not be used again. We just
+   //  update the destination pointer in the state object and return.
++  if (bs->literal_end - lit > 3) return LZFSE_STATUS_ERROR;
+   s->dst = dst;
+   return LZFSE_STATUS_OK;
+ }
+@@ -415,6 +416,29 @@
+         if (lzfse_check_block_header_v1(&header1) != 0) {
+           return LZFSE_STATUS_ERROR;
+         }
++
++        /* Mlib7z: partial tables must never leave stale states. All-zero
++           tables may reuse earlier normalized tables, or stay unused. */
++        {
++          const uint16_t *freqs[4] = {header1.l_freq, header1.m_freq,
++                                    header1.d_freq, header1.literal_freq};
++          const unsigned counts[4] = {LZFSE_ENCODE_L_SYMBOLS, LZFSE_ENCODE_M_SYMBOLS,
++                                      LZFSE_ENCODE_D_SYMBOLS, LZFSE_ENCODE_LITERAL_SYMBOLS};
++          const unsigned states[4] = {LZFSE_ENCODE_L_STATES, LZFSE_ENCODE_M_STATES,
++                                      LZFSE_ENCODE_D_STATES, LZFSE_ENCODE_LITERAL_STATES};
++          for (unsigned table = 0; table < 4; ++table) {
++            unsigned sum = 0;
++            for (unsigned i = 0; i < counts[table]; ++i) sum += freqs[table][i];
++            if (sum) {
++              if (sum != states[table]) return LZFSE_STATUS_ERROR;
++              s->initialized_tables |= 1u << table;
++            } else if ((table == 3 ? header1.n_literals : header1.n_matches) &&
++                       !(s->initialized_tables & (1u << table))) {
++              return LZFSE_STATUS_ERROR;
++            }
++          }
++        }
++        if (header1.n_literals & 3u) return LZFSE_STATUS_ERROR;
+ 
+         // Skip header
+         s->src += header_size;
+@@ -481,6 +505,7 @@
+           }
+ 
+           bs->current_literal = bs->literals;
++          bs->literal_end = bs->literals + header1.n_literals;
+         } // literals
+ 
+         // SRC is not incremented to skip the LMD payload, since we need it
+--- upstream/lzfse_fse.c
++++ vendor/lzfse_fse.c
+@@ -154,7 +154,7 @@
+         int n = (freq[sym] - 1) >> shift;
+         if (n > overrun)
+           n = overrun;
+-        freq[sym] -= n;
++        freq[sym] = (uint16_t)(freq[sym] - n);
+         overrun -= n;
+         if (overrun == 0)
+           break;
+@@ -193,7 +193,7 @@
+     if (f == 0 && t[i] != 0)
+       f = 1;
+ 
+-    freq[i] = f;
++    freq[i] = (uint16_t)f;
+     remaining -= f;
+ 
+     // Remember the maximum frequency and which symbol had it.
+@@ -209,7 +209,7 @@
+   // (for minor overruns) or use the slower adjustment algorithm (for major
+   // overruns).
+   if (-remaining < (max_freq >> 2)) {
+-    freq[max_freq_sym] += remaining;
++    freq[max_freq_sym] = (uint16_t)(freq[max_freq_sym] + remaining);
+   } else {
+     fse_adjust_freqs(freq, -remaining, nsymbols);
+   }
+--- upstream/lzfse_fse.h
++++ vendor/lzfse_fse.h
+@@ -505,14 +505,14 @@
+   // Number of bits to write
+   int hi = s >= s0;
+   fse_bit_count nbits = hi ? k : (k - 1);
+-  fse_state delta = hi ? delta0 : delta1;
++  fse_state delta = (fse_state)(hi ? delta0 : delta1);
+ 
+   // Write lower NBITS of state
+   fse_bits b = fse_mask_lsb(s, nbits);
+   fse_out_push(out, nbits, b);
+ 
+   // Update state with remaining bits and delta
+-  *pstate = delta + (s >> nbits);
++  *pstate = (fse_state)(delta + (s >> nbits));
+ }
+ 
+ /*! @abstract Decode and return symbol using the decoder table, and update
+@@ -528,7 +528,7 @@
+   *pstate = (fse_state)(e >> 16) + (fse_state)fse_in_pull(in, e & 0xff);
+ 
+   // Return the symbol for this state
+-  return fse_extract_bits(e, 8, 8); // symbol
++  return (uint8_t)fse_extract_bits(e, 8, 8); // symbol
+ }
+ 
+ /*! @abstract Decode and return value using the decoder table, and update \c
+--- upstream/lzfse_internal.h
++++ vendor/lzfse_internal.h
+@@ -211,6 +211,7 @@
+   uint32_t n_lmd_payload_bytes;
+   //  Pointer to the next literal to emit.
+   const uint8_t *current_literal;
++  const uint8_t *literal_end; /* Mlib7z: declared literal boundary. */
+   //  L, M, D triplet for the match currently being emitted. This is used only
+   //  if we need to restart after reaching the end of the destination buffer in
+   //  the middle of a literal or match.
+@@ -263,6 +264,7 @@
+   uint8_t *dst_end;
+   //  1 if we have reached the end of the stream, 0 otherwise.
+   int end_of_stream;
++  unsigned initialized_tables; /* Mlib7z: valid frequency tables available for reuse. */
+   //  magic number of the current block if we are within a block,
+   //  LZFSE_NO_BLOCK_MAGIC otherwise.
+   uint32_t block_magic;
+--- upstream/lzvn_decode_base.c
++++ vendor/lzvn_decode_base.c
+@@ -126,7 +126,9 @@
+ //  No error checking happens in the first stage, except for ensuring that
+ //  the source has enough length to represent the full opcode before
+ //  reading past the first byte.
++#if HAVE_LABELS_AS_VALUES
+ sml_d:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 0:
+   case 1:
+@@ -269,7 +271,9 @@
+   D = (size_t)extract(opc, 0, 3) << 8 | src_ptr[1];
+   goto copy_literal_and_match;
+ 
++#if HAVE_LABELS_AS_VALUES
+ med_d:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 160:
+   case 161:
+@@ -319,7 +323,9 @@
+   D = (size_t)extract(opc23, 2, 14);
+   goto copy_literal_and_match;
+ 
++#if HAVE_LABELS_AS_VALUES
+ lrg_d:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 7:
+   case 15:
+@@ -355,7 +361,9 @@
+   D = load2(&src_ptr[1]);
+   goto copy_literal_and_match;
+ 
++#if HAVE_LABELS_AS_VALUES
+ pre_d:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 70:
+   case 78:
+@@ -428,7 +436,7 @@
+   //  Check if the match distance is valid; matches must not reference
+   //  bytes that preceed the start of the output buffer, nor can the match
+   //  distance be zero.
+-  if (D > dst_ptr - state->dst_begin || D == 0)
++  if (D > (size_t)(dst_ptr - state->dst_begin) || D == 0)
+     goto invalid_match_distance;
+ copy_match:
+   //  Now we copy the match from dst_ptr - D to dst_ptr. It is important to keep
+@@ -488,7 +496,9 @@
+ //  to encode is the match length. We are able to reuse the match copy
+ //  sequence from the literal and match opcodes to perform the actual
+ //  copy implementation.
++#if HAVE_LABELS_AS_VALUES
+ sml_m:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 241:
+   case 242:
+@@ -517,7 +527,9 @@
+   PTR_LEN_INC(src_ptr, src_len, opc_len);
+   goto copy_match;
+ 
++#if HAVE_LABELS_AS_VALUES
+ lrg_m:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 240:
+ #endif
+@@ -539,7 +551,9 @@
+ //  These two opcodes (lrg_l and sml_l) encode only a literal.  There is no
+ //  match length or match distance to worry about (but we need to *not*
+ //  touch D, as it must be preserved between opcodes).
++#if HAVE_LABELS_AS_VALUES
+ sml_l:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 225:
+   case 226:
+@@ -564,7 +578,9 @@
+   L = (size_t)extract(opc, 0, 4);
+   goto copy_literal;
+ 
++#if HAVE_LABELS_AS_VALUES
+ lrg_l:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 224:
+ #endif
+@@ -629,7 +645,9 @@
+ 
+ // ===============================================================
+ // Other opcodes
++#if HAVE_LABELS_AS_VALUES
+ nop:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 14:
+   case 22:
+@@ -646,7 +664,9 @@
+   break;
+ #endif
+ 
++#if HAVE_LABELS_AS_VALUES
+ eos:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 6:
+ #endif
+@@ -661,7 +681,9 @@
+ 
+ // ===============================================================
+ // Return on error
++#if HAVE_LABELS_AS_VALUES
+ udef:
++#endif
+ #if !HAVE_LABELS_AS_VALUES
+   case 30:
+   case 38:

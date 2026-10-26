@@ -1,0 +1,174 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xar>
+ <toc>
+  <creation-time>2026-10-24T07:41:52</creation-time>
+  <checksum style="sha256">
+   <offset>0</offset>
+   <size>32</size>
+  </checksum>
+  <file id="1">
+   <name>a &amp; b.txt</name>
+   <type>file</type>
+   <inode>157161</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2026-10-24T07:41:52Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+   <data>
+    <length>20</length>
+    <offset>32</offset>
+    <size>12</size>
+    <encoding style="application/x-gzip" />
+    <archived-checksum style="sha256">2230fe3a8c151cbed63b2822161d4d798f5b58849a029c2a57659fe190fa41de</archived-checksum>
+    <extracted-checksum style="sha256">50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7</extracted-checksum>
+   </data>
+  </file>
+  <file id="2">
+   <name>copy.bin</name>
+   <type>file</type>
+   <inode>157154</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2020-09-13T12:26:40Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+   <data>
+    <length>5987</length>
+    <offset>52</offset>
+    <size>1400123</size>
+    <encoding style="application/x-gzip" />
+    <archived-checksum style="sha256">72272412dd0877a1f2b932e3349f55d687ddb7ad44a2f623177069ef28d2127f</archived-checksum>
+    <extracted-checksum style="sha256">c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36</extracted-checksum>
+   </data>
+  </file>
+  <file id="3">
+   <name>empty.bin</name>
+   <type>file</type>
+   <inode>157156</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2020-09-13T12:26:40Z</mtime>
+   <atime>2020-09-13T12:26:40Z</atime>
+  </file>
+  <file id="4">
+   <name>large.bin</name>
+   <type>file</type>
+   <inode>157153</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2020-09-13T12:26:40Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+   <data>
+    <length>5987</length>
+    <offset>6039</offset>
+    <size>1400123</size>
+    <encoding style="application/x-gzip" />
+    <archived-checksum style="sha256">72272412dd0877a1f2b932e3349f55d687ddb7ad44a2f623177069ef28d2127f</archived-checksum>
+    <extracted-checksum style="sha256">c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36</extracted-checksum>
+   </data>
+  </file>
+  <file id="5">
+   <name>nested</name>
+   <type>directory</type>
+   <file id="6">
+    <name>child.txt</name>
+    <type>file</type>
+    <inode>157158</inode>
+    <deviceno>2096</deviceno>
+    <mode>0644</mode>
+    <uid>1000</uid>
+    <user>rasty</user>
+    <gid>1000</gid>
+    <group>rasty</group>
+    <ctime>2026-10-24T07:41:52Z</ctime>
+    <mtime>2020-09-13T12:26:40Z</mtime>
+    <atime>2026-10-24T07:41:52Z</atime>
+    <data>
+     <length>22</length>
+     <offset>12026</offset>
+     <size>14</size>
+     <encoding style="application/x-gzip" />
+     <archived-checksum style="sha256">8d754b9a20c7e686f441799628338d3ad4d9de932ac269348793936733d463b0</archived-checksum>
+     <extracted-checksum style="sha256">d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6</extracted-checksum>
+    </data>
+   </file>
+  </file>
+  <file id="7">
+   <name enctype="base64">dW5pY29kZS3mtYvor5Xwn5qALnR4dA==</name>
+   <type>file</type>
+   <inode>157162</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2026-10-24T07:41:52Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+   <data>
+    <length>24</length>
+    <offset>12048</offset>
+    <size>16</size>
+    <encoding style="application/x-gzip" />
+    <archived-checksum style="sha256">f83e6ede74f318468ce684a807b3edaed92a33c426aa3faf519e259b09c2fa98</archived-checksum>
+    <extracted-checksum style="sha256">e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146</extracted-checksum>
+   </data>
+  </file>
+  <file id="8">
+   <name>zero.bin</name>
+   <type>file</type>
+   <inode>157155</inode>
+   <deviceno>2096</deviceno>
+   <mode>0644</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2020-09-13T12:26:40Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+   <data>
+    <length>31</length>
+    <offset>12072</offset>
+    <size>8193</size>
+    <encoding style="application/x-gzip" />
+    <archived-checksum style="sha256">2d62a84d695d5fcedb920e4ad975abc8c2d75ca35b391b1540a186090a205477</archived-checksum>
+    <extracted-checksum style="sha256">b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef</extracted-checksum>
+   </data>
+  </file>
+  <file id="9">
+   <name>empty-dir</name>
+   <type>directory</type>
+   <inode>157159</inode>
+   <deviceno>2096</deviceno>
+   <mode>0755</mode>
+   <uid>1000</uid>
+   <user>rasty</user>
+   <gid>1000</gid>
+   <group>rasty</group>
+   <ctime>2026-10-24T07:41:52Z</ctime>
+   <mtime>2026-10-24T07:41:52Z</mtime>
+   <atime>2026-10-24T07:41:52Z</atime>
+  </file>
+ </toc>
+</xar>

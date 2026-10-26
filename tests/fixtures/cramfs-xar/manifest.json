@@ -1,0 +1,440 @@
+{
+  "generator": "util-linux mkfs.cramfs / libarchive bsdtar plus SHA256 constructor",
+  "cases": {
+    "little.cramfs": {
+      "archive_sha256": "b2f262db51e5d08eff8de4f788bde626e73e1f973c021d320f10992a0fc4f6b5",
+      "format": "CramFS",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        }
+      }
+    },
+    "big.cramfs": {
+      "archive_sha256": "c59399ed824f4b1b01f1ed01242679f96a5c879808aee6d4e7c60c5aed32541e",
+      "format": "CramFS",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        }
+      }
+    },
+    "holes.cramfs": {
+      "archive_sha256": "403af8635034583a38cf713fab2c1930ab363c0411d3b714f1f6096f67f43c60",
+      "format": "CramFS",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        }
+      }
+    },
+    "padded.cramfs": {
+      "archive_sha256": "9e55d2b9f9492879172c99bf5429f34f6a09f5e4b3e297dfa8d9ccb6f7194ba0",
+      "format": "CramFS",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        }
+      }
+    },
+    "empty.cramfs": {
+      "archive_sha256": "83d24b58db8e030781c4a6479523f51c1c66d1e7deda3a534efdd2c2341cc8c2",
+      "format": "CramFS",
+      "files": {}
+    },
+    "version1.cramfs": {
+      "archive_sha256": "04a95fe0ef30d3a32007118fdf22f4270c9e8b69fe3198809e0a2e51019d6b6d",
+      "format": "CramFS",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        }
+      }
+    },
+    "none.xar": {
+      "archive_sha256": "5807f9b06000a707380100c4f3675fcde3e6ce4b1244b565c53c33bbda4d6513",
+      "format": "Xar",
+      "method": "none",
+      "reference": true,
+      "toc": "none.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5185,
+          "sha256": "b03e9bd058800f8280026b8afe27e6b918c1f1fe6df7eafc6b500363d04412b2"
+        }
+      }
+    },
+    "gzip.xar": {
+      "archive_sha256": "1e0a5e37ad2d3141ae53ab759d41b936f6d9be6ae9d2a6da1802765e05aa2a24",
+      "format": "Xar",
+      "method": "gzip",
+      "reference": true,
+      "toc": "gzip.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5132,
+          "sha256": "e74b2e0640dfbd453ec247c1b255fc54ab0776ff370b70686017eaeebfe3f1b2"
+        }
+      }
+    },
+    "bzip2.xar": {
+      "archive_sha256": "550df3de0c6e8dba0717df80227b080cb6bee27a0fb62a87558fc87f06415c7b",
+      "format": "Xar",
+      "method": "bzip2",
+      "reference": true,
+      "toc": "bzip2.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5135,
+          "sha256": "af2b158d6a524b0bddb45abd97fde72a8279157ea2ce48922c77251a1117bcce"
+        }
+      }
+    },
+    "lzma.xar": {
+      "archive_sha256": "c165108a54e8d77e6c4d9f04d5720821318c7662c2fd6a49d164d5caf93dd7f3",
+      "format": "Xar",
+      "method": "lzma",
+      "reference": false,
+      "toc": "lzma.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5126,
+          "sha256": "66113f47f9c5ecf621cddea1e96b08aa78000f4023a4cc4469fa952eaee4a7bc"
+        }
+      }
+    },
+    "xz.xar": {
+      "archive_sha256": "5e817ca5a59630bc5812b13436b469382db90b92dced53c6cb9e679d7ab74c18",
+      "format": "Xar",
+      "method": "xz",
+      "reference": false,
+      "toc": "xz.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5116,
+          "sha256": "1f923489b21903f34740da38099f95f8f840e2c8690d6190884755ddadf6532e"
+        }
+      }
+    },
+    "sha256.xar": {
+      "archive_sha256": "6e27ff461b92ba7a56a1a682833f726a4004c85d8f34c4c4d77d08ac75ab0d4e",
+      "format": "Xar",
+      "method": "gzip",
+      "reference": true,
+      "toc": "sha256.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5451,
+          "sha256": "97d88acf6bac462ff8293a24cc9381b92e29fddfb59973b13b61e35f1b89728b"
+        }
+      }
+    },
+    "no-toc-hash.xar": {
+      "archive_sha256": "5039fa3ebd4b14a06e2035c69965f2a1a01bdf548a0297e7458a2425225dcec2",
+      "format": "Xar",
+      "method": "gzip",
+      "reference": true,
+      "toc": "no-toc-hash.toc.xml",
+      "files": {
+        "large.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "copy.bin": {
+          "size": 1400123,
+          "sha256": "c93bc7ac6da8e8b61e1aa2e168133544fd45c44c7310839d908695acbcae0e36"
+        },
+        "zero.bin": {
+          "size": 8193,
+          "sha256": "b1fb0079828ab653919011a9f8cfdd3704387eb08e1dc971155b33c03e0da1ef"
+        },
+        "empty.bin": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "nested/child.txt": {
+          "size": 14,
+          "sha256": "d6bd339e1e00c547bc612352d8613d17d15de76f1dbb0887d5a08e982cea6ee6"
+        },
+        "a & b.txt": {
+          "size": 12,
+          "sha256": "50c02dec3fa7b1878a38790af299865673007ee6651e6cc2c409241aa75c4fc7"
+        },
+        "unicode-\u6d4b\u8bd5\ud83d\ude80.txt": {
+          "size": 16,
+          "sha256": "e91e35cf44c951055accead207e2e2215189193cccf3dc754803d1d66337a146"
+        },
+        "[TOC].xml": {
+          "size": 5135,
+          "sha256": "ca31a8bd3f43e44c6b61fd4eb688bd845aeea10e0452313be676f737a3373cc5"
+        }
+      }
+    },
+    "empty.xar": {
+      "archive_sha256": "1f1a443dbf309d19fcf94a329532ee0a6d062ddf9738af26c5a97119e266a1ff",
+      "format": "Xar",
+      "method": "gzip",
+      "empty": true,
+      "toc": "empty.toc.xml",
+      "files": {
+        "[TOC].xml": {
+          "size": 127,
+          "sha256": "a8ea59a6266fa07a1aee4737e67ff1c7f0428851d05e45104f14e8e8c0c9abd7"
+        }
+      }
+    }
+  }
+}

@@ -50,20 +50,13 @@ jobs:
       - name: Stage Distribution Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/bin
-          New-Item -ItemType Directory -Force -Path dist/lib
-          New-Item -ItemType Directory -Force -Path dist/include
+          # Install binaries, libraries, and public headers via CMake install specification
+          cmake --install build --prefix dist --config Release
 
-          # Copy binaries
-          Copy-Item -Path build/bin/Release/7z.exe -Destination dist/bin/
-          Copy-Item -Path build/bin/Release/lib7z_ffi.dll -Destination dist/bin/
-          Copy-Item -Path build/bin/Release/lib7z_ffi.lib -Destination dist/lib/
-          Copy-Item -Path build/lib/Release/lib7z_core.lib -Destination dist/lib/
-
-          # Copy public C-ABI headers
-          Copy-Item -Recurse -Path include/* -Destination dist/include/
+          # Include legal notices and bilingual documentation
           Copy-Item -Path LICENSE -Destination dist/
           Copy-Item -Path README.md -Destination dist/
+          Copy-Item -Path README_zh.md -Destination dist/
 
           Compress-Archive -Path dist/* -DestinationPath mlib7z-windows-x64.zip
 

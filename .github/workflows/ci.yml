@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (Windows MSVC)
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure CMake
+        run: >
+          cmake -B build -S .
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_7Z_CLI=ON
+          -DBUILD_LIB7Z_FFI=ON
+          -DENABLE_EXTENDED_TESTS=OFF
+
+      - name: Build targets
+        run: cmake --build build --config Release --parallel
+
+      - name: Run CTest (Common Test Suite)
+        run: ctest --test-dir build -C Release --output-on-failure -L common
+
+      - name: Stage Distribution Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/bin
+          New-Item -ItemType Directory -Force -Path dist/lib
+          New-Item -ItemType Directory -Force -Path dist/include
+
+          # Copy binaries
+          Copy-Item -Path build/bin/Release/7z.exe -Destination dist/bin/
+          Copy-Item -Path build/bin/Release/lib7z_ffi.dll -Destination dist/bin/
+          Copy-Item -Path build/bin/Release/lib7z_ffi.lib -Destination dist/lib/
+          Copy-Item -Path build/lib/Release/lib7z_core.lib -Destination dist/lib/
+
+          # Copy public C-ABI headers
+          Copy-Item -Recurse -Path include/* -Destination dist/include/
+          Copy-Item -Path LICENSE -Destination dist/
+          Copy-Item -Path README.md -Destination dist/
+
+          Compress-Archive -Path dist/* -DestinationPath mlib7z-windows-x64.zip
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlib7z-windows-x64
+          path: mlib7z-windows-x64.zip
+          retention-days: 7
+
+  release:
+    name: Create GitHub Release
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mlib7z-windows-x64
+
+      - name: Publish Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: mlib7z-windows-x64.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false

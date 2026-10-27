@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -19,13 +20,17 @@ struct Options {
     bool alternateStreams = false;
     bool stdoutMode = false;
     int compressionLevel = -1; // -1=default, 0=store, 1-9=level
+    int benchIterations = 1;
+    uint32_t benchDictBits = 16;
+    uint32_t benchThreads = 1;
     OverwriteMode overwriteMode = OverwriteMode::Ask;
 };
 
 bool wildcardMatch(const std::string& name, const std::string& pattern);
 bool matchesFilter(const std::string& value, const std::string& filter);
 std::string entryName(std::string name);
-bool collectAddInputs(const Options& opts, std::vector<std::filesystem::path>& files, std::vector<std::string>& names);
+bool collectAddInputs(const Options& opts, std::vector<std::filesystem::path>& files,
+                      std::vector<std::string>& names);
 int cmdList(const Options& opts);
 int cmdExtract(const Options& opts, bool testMode, bool stripPath = false);
 int cmdHash(const Options& opts);

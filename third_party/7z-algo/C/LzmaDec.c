@@ -28,7 +28,25 @@
   { UPDATE_0(p)  i = (i + i); A0; } else \
   { UPDATE_1(p)  i = (i + i) + 1; A1; }
 
-#define TREE_GET_BIT(probs, i) { GET_BIT2(probs + i, i, ;, ;); }
+/* Use unsigned candidates so both outcomes can be evaluated without overflow UB.
+   Conditional selection lets the compiler avoid a data-dependent tree branch. */
+#define TREE_GET_BIT(probs, i) \
+  { \
+    CLzmaProb *treeProb = (probs) + (i); \
+    UInt32 treeValue = *treeProb; \
+    UInt32 treeBound, treeBit, treeRange, treeCode, treeProb0, treeProb1; \
+    NORMALIZE \
+    treeBound = (range >> kNumBitModelTotalBits) * treeValue; \
+    treeBit = (UInt32)(code >= treeBound); \
+    treeRange = range - treeBound; \
+    treeCode = code - treeBound; \
+    treeProb0 = treeValue + ((kBitModelTotal - treeValue) >> kNumMoveBits); \
+    treeProb1 = treeValue - (treeValue >> kNumMoveBits); \
+    range = treeBit ? treeRange : treeBound; \
+    code = treeBit ? treeCode : code; \
+    *treeProb = (CLzmaProb)(treeBit ? treeProb1 : treeProb0); \
+    (i) = ((i) + (i)) + treeBit; \
+  }
 
 #define REV_BIT(p, i, A0, A1) IF_BIT_0(p + i) \
   { UPDATE_0(p + i)  A0; } else \

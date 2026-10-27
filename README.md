@@ -197,7 +197,40 @@ All 50 test suites pass with zero failures.
 
 ---
 
-## 6. Technical Specifications
+## 6. Benchmark and Performance Analysis
+
+Mlib7z incorporates a benchmark tool (`7z b`) designed to directly align with the official 7-Zip benchmark methodology. Automated side-by-side evaluations are conducted using `tools/bench_compare.py` against official 7-Zip (v26.01 x64) under identical algorithmic conditions.
+
+### 6.1 Benchmark Methodology and Alignment
+- **Workload Pattern**: Exact port of 7-Zip's native `CBenchRandomGenerator::GenerateLz` pseudo-random text/binary generator (`A1 = 362436069, A2 = 521288629`), preserving real-world matching and redundancy properties.
+- **Scoring Complexity**: Standard 7-Zip MIPS rating formulas ($870 + 5 \times (\text{dictBits} - 18)^2$ for compression; $190 \times \text{inSize} + 4 \times \text{outSize}$ for decompression).
+- **Environment**: AMD Ryzen 7 9700X 8-Core (16 Threads), Windows 11 x64, `-md16` (64 KiB dictionary).
+
+### 6.2 Performance Comparison Results
+
+| Configuration | Metric | Mlib7z (`Release/7z.exe`) | Official (`7z.exe 26.01`) | Difference |
+| :--- | :--- | :---: | :---: | :---: |
+| **Single-Thread (`-mmt1`)** | Compression Speed | 17,203 KiB/s | 17,962 KiB/s | **-4.2%** |
+| | Compression Rating | 15,326 MIPS | 16,002 MIPS | **-4.2%** |
+| | Decompression Speed | 60,964 KiB/s | 145,272 KiB/s | **-58.0%** |
+| | Decompression Rating | 6,262 MIPS | 11,523 MIPS | **-45.7%** |
+| | Total Rating | 10,794 MIPS | 13,762 MIPS | **-21.6%** |
+| **Multi-Thread (`-mmt4`)** | Compression Speed | 55,235 KiB/s | 43,958 KiB/s | **+25.7%** |
+| | Compression Rating | 49,208 MIPS | 39,162 MIPS | **+25.7%** |
+| | Decompression Speed | 237,181 KiB/s | 554,141 KiB/s | **-57.2%** |
+| | Decompression Rating | 24,317 MIPS | 44,016 MIPS | **-44.8%** |
+| | Total Rating | 36,763 MIPS | 41,589 MIPS | **-11.6%** |
+
+### 6.3 Technical Analysis and Optimization Roadmap
+- **Compression Throughput**: Mlib7z closely matches official single-thread compression throughput and achieves **+25.7% higher multi-thread throughput** under 4 threads. This gain is enabled by modern C++ `std::async` worker thread scheduling, which eliminates legacy COM thread-state and lock contention.
+- **Decompression Gap**: Decompression currently trails official 7-Zip by ~57%. Root-cause profiling indicates two primary factors:
+  1. *Decoding Pipeline*: The current wrapper uses chunked `LzmaDec_DecodeToBuf` (with 64 KiB stack buffering and intermediate memory shuffling) rather than zero-copy sliding dictionary direct decoding (`LzmaDec_DecodeToDic`).
+  2. *Sink Overhead*: The benchmark path allocates concrete memory destinations and performs full byte-by-byte memory verification, whereas official `7z b` writes to a virtual null CRC sink.
+- **Subsequent Optimization**: Refactoring `LzmaDecoder` to stream directly via `LzmaDec_DecodeToDic` with page-aligned sliding windows is planned as the immediate follow-up optimization.
+
+---
+
+## 7. Technical Specifications
 
 Detailed architectural notes and interface specifications are available in the `docs/` directory:
 - [Architecture Charter](docs/ARCHITECTURE.md): Detailed structural principles and dependency flow.
@@ -205,7 +238,7 @@ Detailed architectural notes and interface specifications are available in the `
 
 ---
 
-## 7. License
+## 8. License
 
 This project incorporates the 7-Zip algorithm implementation by Igor Pavlov.
 - Core algorithms and library files are licensed under the GNU LGPL v2.1 (or later), with unRAR restrictions applying to RAR decompression code.

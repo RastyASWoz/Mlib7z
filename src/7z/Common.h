@@ -21,7 +21,9 @@ struct Options {
     bool stdoutMode = false;
     int compressionLevel = -1; // -1=default, 0=store, 1-9=level
     int benchIterations = 1;
+    std::string benchMethod = "LZMA";
     uint32_t benchDictBits = 16;
+    bool benchDictDefined = false;
     uint32_t benchThreads = 1;
     OverwriteMode overwriteMode = OverwriteMode::Ask;
 };

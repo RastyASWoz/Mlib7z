@@ -1,7 +1,7 @@
 #include "lib7z/archive/VolumeResolver.h"
 #include "lib7z/mlib7z.hpp"
 #ifdef MLIB7Z_TEST_FFI
-    #include "lib7z/ffi/lib7z.h"
+#include "lib7z/ffi/lib7z.h"
 #endif
 
 #include <chrono>
@@ -14,13 +14,9 @@ using lib7z::ErrorCode;
 using lib7z::archive::SmartVolumeResolver;
 using mlib7z::Archive;
 static int failures = 0;
-#define CHECK(expr)                                                        \
-    do {                                                                   \
-        if (!(expr)) {                                                     \
-            std::fprintf(stderr, "FAIL: %s (line %d)\n", #expr, __LINE__); \
-            ++failures;                                                    \
-        }                                                                  \
-    } while (0)
+#define CHECK(expr) do { if (!(expr)) { \
+    std::fprintf(stderr, "FAIL: %s (line %d)\n", #expr, __LINE__); ++failures; \
+} } while (0)
 
 static auto readFile(const fs::path& path) -> std::vector<uint8_t> {
     std::ifstream file(path, std::ios::binary);
@@ -30,33 +26,27 @@ static auto readFile(const fs::path& path) -> std::vector<uint8_t> {
 struct Temporary {
     fs::path path;
     explicit Temporary(const fs::path& parent)
-        : path(parent /
-               ("smart-volumes-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
+        : path(parent / ("smart-volumes-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()))) {
         fs::create_directories(path);
     }
-    ~Temporary() {
-        std::error_code error;
-        fs::remove_all(path, error);
-    }
+    ~Temporary() { std::error_code error; fs::remove_all(path, error); }
 };
 
 static void verifyArchive(const fs::path& path, size_t volumes, const std::string& password = "") {
     auto opened = Archive::open(path, password);
     CHECK(opened);
-    if (!opened)
-        return;
+    if (!opened) return;
     CHECK((*opened)->volumeCount() == volumes);
     CHECK((*opened)->volumePaths().size() == volumes);
     CHECK((*opened)->count() != 0);
     auto integrity = (*opened)->test();
     CHECK(integrity);
-    if (integrity)
-        CHECK(integrity->errCount == 0);
+    if (integrity) CHECK(integrity->errCount == 0);
     for (size_t i = 0; i < (*opened)->count(); ++i) {
         const auto entry = (*opened)->item(i);
         CHECK(entry);
-        if (!entry || entry->isDir)
-            continue;
+        if (!entry || entry->isDir) continue;
         std::vector<uint8_t> data;
         CHECK((*opened)->extractToMemory(i, data));
         CHECK(data.size() == entry->size);
@@ -88,8 +78,7 @@ static void verifyMissing(const fs::path& path, size_t index) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3)
-        return 2;
+    if (argc != 3) return 2;
     const auto fixtures = fs::u8path(argv[1]);
     Temporary temp(fs::u8path(argv[2]));
     const auto rar5 = fixtures / "rar-advanced/rar5-solid";
@@ -133,8 +122,7 @@ int main(int argc, char** argv) {
     verifyArchive(single, 1, "secret");
     const auto bytes = readFile(single);
     CHECK(bytes.size() >= 96);
-    if (bytes.size() < 96)
-        return 1;
+    if (bytes.size() < 96) return 1;
     const auto split = temp.path / "split";
     fs::create_directory(split);
     const std::vector<std::string> names{"payload.7z.001", "payload (2).7z.002", "payload.7z (1).003"};
@@ -161,7 +149,8 @@ int main(int argc, char** argv) {
     size_t count = 99;
     CHECK(mlib7z_volume_count(nullptr, &count) == LIB7Z_ERR_INVALID_ARG);
     CHECK(count == 0);
-    CHECK(static_cast<int>(ErrorCode::VolumeMissing) == LIB7Z_ERR_VOLUME_MISSING);
+    static_assert(static_cast<int>(ErrorCode::VolumeMissing) == LIB7Z_ERR_VOLUME_MISSING,
+                  "C++ and C ABI volume-missing error codes must match");
     CHECK(std::string(lib7z_error_string(LIB7Z_ERR_VOLUME_MISSING)) == "Missing volume in multi-part archive");
 #endif
     return failures ? 1 : 0;

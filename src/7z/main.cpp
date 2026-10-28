@@ -6,6 +6,7 @@
 #include "lib7z/text/Utf.h"
 
 #include <charconv>
+#include <cctype>
 #include <cstdio>
 #include <cwchar>
 #include <exception>
@@ -55,6 +56,7 @@ static void parseBenchArg(const std::string& arg, Options& opts) {
             opts.argumentError = "Benchmark dictionary must be a power of two from 1 KiB to 1 GiB (-md16 or -md16m)";
         } else {
             opts.benchDictBits = bits;
+            opts.benchDictDefined = true;
         }
     } else if (arg.find("-mmt") == 0) {
         auto threads = arg.substr(4);
@@ -72,6 +74,17 @@ static void parseBenchArg(const std::string& arg, Options& opts) {
             opts.argumentError = "Benchmark threads must be 1..4096";
         } else {
             opts.benchThreads = value;
+        }
+    } else if (arg.find("-mm") == 0) {
+        auto method = arg.substr(3);
+        if (!method.empty() && method.front() == '=') method.erase(0, 1);
+        for (auto& c : method) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (method.find("deflate") != std::string::npos || method.find("zip") != std::string::npos) {
+            opts.benchMethod = "Deflate";
+        } else if (method.find("lzma") != std::string::npos) {
+            opts.benchMethod = "LZMA";
+        } else {
+            opts.argumentError = "Unsupported benchmark method: " + arg;
         }
     } else {
         opts.argumentError = "Invalid benchmark argument: " + arg;

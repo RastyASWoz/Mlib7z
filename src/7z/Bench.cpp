@@ -24,10 +24,11 @@ using namespace lib7z;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr UInt32 kLzma = 0x30101;
+constexpr UInt32 kDeflate = 0x40108;
 constexpr double kSampleSeconds = 0.5;
 
 // Ported from reference/upstream-7z-official/CPP/7zip/UI/Common/Bench.cpp.
-// Native LZMA benchmarks use GenerateLz(32) regardless of dictionary size.
+// Native LZMA and Deflate benchmarks use GenerateLz(32).
 class CBenchRandomGenerator {
     UInt32 a1 = 362436069, a2 = 521288629, salt;
     UInt32 random() {
@@ -141,10 +142,20 @@ struct EncoderJob {
     UInt32 crc = 0;
     io::MemoryWriter compressed;
     UInt64 passes = 0;
+    bool checkPackedCrc = false;
+    UInt32 packedCrc = 0;
+    bool packedCrcDefined = false;
     void run() {
         io::MemoryReader input(data);
         compressed.buffer().clear();
         require(coder->code(input, compressed, data.size(), {}, nullptr), "Compression failed");
+        if (checkPackedCrc) {
+            const UInt32 digest = calcCrc32(compressed.data(), compressed.size());
+            if (packedCrcDefined && digest != packedCrc)
+                throw std::runtime_error("Benchmark compressed CRC mismatch");
+            packedCrc = digest;
+            packedCrcDefined = true;
+        }
     }
 };
 
@@ -180,7 +191,7 @@ struct Metrics {
 };
 
 template<class Job>
-Metrics measure(std::vector<Job>& jobs, UInt32 dictSize, bool compressing) {
+Metrics measure(std::vector<Job>& jobs, UInt32 dictSize, bool compressing, bool deflate) {
     // Warm-up and allocations precede timing. Public stream/codec overhead is timed.
     std::promise<void> start;
     const auto ready = start.get_future().share();
@@ -223,8 +234,10 @@ Metrics measure(std::vector<Job>& jobs, UInt32 dictSize, bool compressing) {
         unpacked += static_cast<double>(encoder.data.size()) * job.passes;
         packed += static_cast<double>(encoder.compressed.size()) * job.passes;
     }
-    const double rating = compressing ? GetCompressRating(dictSize, wall, unpacked)
-                                     : GetDecompressRating(wall, packed, unpacked);
+    const double rating = deflate
+        ? (compressing ? unpacked * 376 : packed * 40 + unpacked * 14) / wall / 1e6
+        : (compressing ? GetCompressRating(dictSize, wall, unpacked)
+                       : GetDecompressRating(wall, packed, unpacked));
     const double usage = cpu / wall;
     return {unpacked / wall / 1024, usage * 100, usage > 0 ? rating / usage : 0, rating};
 }
@@ -250,40 +263,49 @@ void printSystemInfo(const Options& opts, size_t dataSize, unsigned encoders, un
     std::printf("System: POSIX, %zu-bit\n", sizeof(void*) * 8);
 #endif
     std::printf("Hardware threads: %u, Benchmark threads: %u\n", std::thread::hardware_concurrency(), opts.benchThreads);
-    std::printf("Dictionary: %u bytes, Data: %zu bytes/encoder, Iterations: %d\n",
+    std::printf("Buffer/dictionary: %u bytes, Data: %zu bytes/encoder, Iterations: %d\n",
                 UInt32{1} << opts.benchDictBits, dataSize, opts.benchIterations);
     std::printf("Workers: %u encoder(s) x %u codec thread(s), %u decoder(s)\n",
-                encoders, opts.benchThreads == 1 ? 1 : 2, decoders);
+                encoders, opts.benchMethod == "Deflate" || opts.benchThreads == 1 ? 1 : 2, decoders);
     std::printf("Native GenerateLz(32), CLI workload, CRC sink; >= %.1f s per phase\n\n", kSampleSeconds);
 }
 } // namespace
 
-int cmdBench(const Options& opts) {
+int cmdBench(const Options& options) {
+    Options opts = options;
+    const bool deflate = opts.benchMethod == "Deflate";
+    if (deflate && !opts.benchDictDefined) opts.benchDictBits = 22;
+    const UInt32 methodId = deflate ? kDeflate : kLzma;
     const UInt32 dictSize = UInt32{1} << opts.benchDictBits;
     // Native CLI path (Bench.cpp:4976): small dictionaries use exactly dictSize.
     // The GUI/callback path instead adds 64 KiB unconditionally.
     constexpr size_t kAdditionalSize = size_t{1} << 16;
     const size_t dataSize = static_cast<size_t>(dictSize) +
                             (dictSize >= (1u << 18) ? kAdditionalSize : 0);
-    const unsigned codecThreads = opts.benchThreads == 1 ? 1 : 2;
+    const unsigned codecThreads = deflate || opts.benchThreads == 1 ? 1 : 2;
     const unsigned numEncoders = (opts.benchThreads + codecThreads - 1) / codecThreads;
     const unsigned numDecoders = numEncoders * codecThreads;
-    std::printf("7-Zip 26.01 (lib7z) LZMA Benchmark\n\n");
+    std::printf("7-Zip 26.01 (lib7z) %s Benchmark\n\n", opts.benchMethod.c_str());
     printSystemInfo(opts, dataSize, numEncoders, numDecoders);
     CrcGenerateTable(); // Initialize before any worker can call the batch CRC.
     std::vector<EncoderJob> encoders(numEncoders);
     std::vector<DecoderJob> decoders(numDecoders);
     for (unsigned i = 0; i < numEncoders; ++i) {
         auto& job = encoders[i];
-        job.coder = core::CodecRegistry::instance().createEncoder(kLzma);
-        if (!job.coder) throw std::runtime_error("LZMA encoder not available");
+        job.coder = core::CodecRegistry::instance().createEncoder(methodId);
+        if (!job.coder) throw std::runtime_error(opts.benchMethod + " encoder not available");
         const codec::CoderProperty props[] = {
             {codec::CoderPropID::DictionarySize, dictSize},
             {codec::CoderPropID::NumThreads, UInt32{codecThreads}},
             {codec::CoderPropID::Level, UInt32{5}},
             {codec::CoderPropID::EndMarker, false}
         };
-        require(job.coder->setProperties(props, std::size(props)), "Set encoder properties failed");
+        // Deflate has no dictionary or EOS properties. Its codec is single-threaded.
+        const codec::CoderProperty deflateProps[] = {{codec::CoderPropID::Level, UInt32{5}}};
+        require(deflate ? job.coder->setProperties(deflateProps, std::size(deflateProps))
+                        : job.coder->setProperties(props, std::size(props)),
+                "Set encoder properties failed");
+        job.checkPackedCrc = deflate; // Native Deflate checks packed CRC on every pass.
         job.data.resize(dataSize);
         CBenchRandomGenerator(crcTableValue(i & 255) ^ (crcTableValue(i >> 8) << 3))
             .GenerateLz(job.data, 32);
@@ -291,14 +313,19 @@ int cmdBench(const Options& opts) {
         job.compressed.buffer().reserve(dataSize + 1024);
         job.run();
         io::MemoryWriter properties;
-        require(job.coder->writeCoderProperties(properties), "Write LZMA properties failed");
+        if (!deflate)
+            require(job.coder->writeCoderProperties(properties), "Write LZMA properties failed");
+        if (deflate)
+            std::printf("Worker %u: unpacked=%zu, packed=%zu bytes, CRC32=%08X\n",
+                        i, dataSize, job.compressed.size(), job.crc);
         for (unsigned j = 0; j < codecThreads; ++j) {
             auto& decoder = decoders[i * codecThreads + j];
             decoder.encoder = &job;
-            decoder.coder = core::CodecRegistry::instance().createDecoder(kLzma);
-            if (!decoder.coder) throw std::runtime_error("LZMA decoder not available");
-            require(decoder.coder->setDecoderProperties(properties.data(), properties.size()),
-                    "Set decoder properties failed");
+            decoder.coder = core::CodecRegistry::instance().createDecoder(methodId);
+            if (!decoder.coder) throw std::runtime_error(opts.benchMethod + " decoder not available");
+            if (!deflate)
+                require(decoder.coder->setDecoderProperties(properties.data(), properties.size()),
+                        "Set decoder properties failed");
             require(decoder.coder->setFinishMode(1), "Set decoder finish mode failed");
             decoder.run();
             decoder.verify();
@@ -309,8 +336,8 @@ int cmdBench(const Options& opts) {
                 "          KiB/s     %%   MIPS   MIPS |      KiB/s     %%   MIPS   MIPS\n\n");
     Metrics compTotal, decompTotal;
     for (int i = 0; i < opts.benchIterations; ++i) {
-        const auto comp = measure(encoders, dictSize, true);
-        const auto decomp = measure(decoders, dictSize, false);
+        const auto comp = measure(encoders, dictSize, true, deflate);
+        const auto decomp = measure(decoders, dictSize, false, deflate);
         for (const auto& decoder : decoders) decoder.verify();
         compTotal += comp;
         decompTotal += decomp;

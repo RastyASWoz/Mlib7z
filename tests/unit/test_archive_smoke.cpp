@@ -148,7 +148,27 @@ static void test_7z_writer_registry_and_signature() {
     CHECK(outBytes[3] == 0xAF);
     CHECK(outBytes[4] == 0x27);
     CHECK(outBytes[5] == 0x1C);
+    auto reader = core::ArchiveRegistry::instance().createReader("7z");
+    CHECK(reader != nullptr);
+    CHECK(reader->open(std::make_unique<io::MemoryReader>(outBytes.data(), outBytes.size())).has_value());
+    auto item0 = reader->item(0);
+    CHECK(item0.has_value());
+    CHECK(item0.value().size == 7);
+    CHECK(item0.value().packedSize > 0);
     std::fprintf(stderr, "  test_7z_writer_registry_and_signature PASSED\n");
+}
+
+static void test_tar_checksum_validation() {
+    auto badChecksum = makeTar("hello.txt", "Hello", 5);
+    badChecksum[148] ^= 0x01;
+    auto reader = core::ArchiveRegistry::instance().createReader("Tar");
+    CHECK(reader != nullptr);
+    auto res = reader->open(std::make_unique<io::MemoryReader>(badChecksum.data(), badChecksum.size()));
+    CHECK(!res.has_value() && res.error() == ErrorCode::NoArchive);
+    std::vector<Byte> shortBuf(200, 'A');
+    auto res2 = reader->open(std::make_unique<io::MemoryReader>(shortBuf.data(), shortBuf.size()));
+    CHECK(!res2.has_value() && res2.error() == ErrorCode::NoArchive);
+    std::fprintf(stderr, "  test_tar_checksum_validation PASSED\n");
 }
 
 int main() {
@@ -157,6 +177,7 @@ int main() {
     test_tar_list();
     test_tar_extract();
     test_7z_writer_registry_and_signature();
+    test_tar_checksum_validation();
     std::printf("\n=== Results: %d failures ===\n", g_failures);
     return g_failures > 0 ? 1 : 0;
 }

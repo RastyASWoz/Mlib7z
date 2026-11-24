@@ -169,14 +169,128 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
 
 class TemporaryArchive {
   public:
-    fs::path path;
+    std::vector<fs::path> paths;
     bool owned = false;
     ~TemporaryArchive() {
         if (owned) {
             std::error_code ignored;
-            fs::remove(path, ignored);
+            for (const auto& path : paths)
+                fs::remove(path, ignored);
         }
     }
+};
+
+auto partSuffix(size_t index) -> std::string {
+    auto s = std::to_string(index);
+    if (s.size() < 3)
+        s.insert(0, 3 - s.size(), '0');
+    return s;
+}
+
+auto isVolumeOf(const fs::path& file, const fs::path& target) -> bool {
+    if (file.parent_path() != target.parent_path())
+        return false;
+    const auto base = target.filename().u8string() + ".";
+    const auto name = file.filename().u8string();
+    if (name.size() < base.size() + 3 || name.compare(0, base.size(), base) != 0)
+        return false;
+    return std::all_of(name.begin() + static_cast<std::ptrdiff_t>(base.size()), name.end(),
+                       [](unsigned char c) { return std::isdigit(c) != 0; });
+}
+
+auto moveFileReplace(const fs::path& src, const fs::path& dst) -> VoidResult {
+#ifdef _WIN32
+    if (!MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return ErrorCode::WriteError;
+#else
+    std::error_code error;
+    fs::rename(src, dst, error);
+    if (error)
+        return ErrorCode::WriteError;
+#endif
+    return {};
+}
+
+class SplittingState {
+    fs::path _directory;
+    std::string _prefix;
+    uint64_t _volumeSize;
+    TemporaryArchive& _temps;
+    std::unique_ptr<lib7z::io::FileOutStream> _current;
+    uint64_t _currentBytes = 0;
+    size_t _partIndex = 0;
+
+    auto openNextVolume() -> VoidResult {
+        if (_current) {
+            Z7_TRY(_current->flush());
+            _current->close();
+            _current.reset();
+        }
+        ++_partIndex;
+        auto stream = std::make_unique<lib7z::io::FileOutStream>();
+        const auto partPath = _directory / (_prefix + "." + partSuffix(_partIndex) + ".tmp");
+        auto created = stream->createNew(partPath.u8string().c_str());
+        if (!created)
+            return created.error();
+        _temps.paths.push_back(partPath);
+        _temps.owned = true;
+        _current = std::move(stream);
+        _currentBytes = 0;
+        return {};
+    }
+
+  public:
+    SplittingState(fs::path directory, std::string prefix, uint64_t volumeSize, TemporaryArchive& temps)
+        : _directory(std::move(directory)), _prefix(std::move(prefix)), _volumeSize(volumeSize), _temps(temps) {}
+
+    ~SplittingState() {
+        if (_current)
+            _current->close();
+    }
+
+    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> {
+        lib7z::SizeT written = 0;
+        while (written < size) {
+            if (!_current || _currentBytes >= _volumeSize)
+                Z7_TRY(openNextVolume());
+            const auto room = static_cast<lib7z::SizeT>(
+                std::min<uint64_t>(_volumeSize - _currentBytes, size - written));
+            auto result = _current->write(data + written, room);
+            if (!result)
+                return result.error();
+            if (*result == 0)
+                return ErrorCode::WriteError;
+            written += *result;
+            _currentBytes += *result;
+        }
+        return written;
+    }
+
+    auto flush() -> VoidResult { return _current ? _current->flush() : VoidResult{}; }
+
+    auto finalize() -> VoidResult {
+        if (_temps.paths.empty())
+            Z7_TRY(openNextVolume());
+        if (_current) {
+            Z7_TRY(_current->flush());
+            _current->close();
+            _current.reset();
+        }
+        return {};
+    }
+};
+
+class SplittingFileOutStream : public lib7z::io::SequentialWriter {
+    std::shared_ptr<SplittingState> _state;
+
+  public:
+    explicit SplittingFileOutStream(std::shared_ptr<SplittingState> state) : _state(std::move(state)) {}
+
+    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
+        return _state->write(data, size);
+    }
+
+    auto flush() -> VoidResult override { return _state->flush(); }
 };
 
 auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& paths, const CreateOptions& options)
@@ -219,6 +333,8 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
     std::vector<InputFile> files;
     auto collect = [&](const fs::path& file, const fs::path& root) -> VoidResult {
         if (file == target || (targetExists && fs::equivalent(file, target)))
+            return {};
+        if (options.volumeSize > 0 && isVolumeOf(file, target))
             return {};
         const auto relative = file.lexically_relative(root).lexically_normal();
         fs::path safe;
@@ -279,38 +395,53 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
     }
     Z7_TRY(writer->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
 
-    auto output = std::make_unique<lib7z::io::FileOutStream>();
     static std::atomic<lib7z::UInt64> sequence{0};
     std::random_device random;
+    CreateCallback callback(files, options.onProgress);
+
+    if (options.volumeSize > 0) {
+        const auto prefix = ".mlib7z-create-" + std::to_string(random()) + "-" +
+                            std::to_string(sequence.fetch_add(1));
+        auto state = std::make_shared<SplittingState>(target.parent_path(), prefix, options.volumeSize, temporary);
+        auto output = std::make_unique<SplittingFileOutStream>(state);
+        auto result = writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback);
+        if (callback.progressError() != ErrorCode::Ok)
+            return callback.progressError();
+        Z7_TRY(result);
+        writer.reset();
+        Z7_TRY(state->finalize());
+        state.reset();
+        for (size_t i = 0; i < temporary.paths.size(); ++i) {
+            const auto dest = fs::u8path(target.u8string() + "." + partSuffix(i + 1));
+            Z7_TRY(moveFileReplace(temporary.paths[i], dest));
+            temporary.paths[i].clear();
+        }
+        temporary.owned = false;
+        return {};
+    }
+
+    auto output = std::make_unique<lib7z::io::FileOutStream>();
     for (unsigned attempt = 0; attempt < 32; ++attempt) {
-        temporary.path = target.parent_path() / (".mlib7z-create-" + std::to_string(random()) + "-" +
+        auto tempPath = target.parent_path() / (".mlib7z-create-" + std::to_string(random()) + "-" +
                                                  std::to_string(sequence.fetch_add(1)) + ".tmp");
-        auto created = output->createNew(temporary.path.u8string().c_str());
+        auto created = output->createNew(tempPath.u8string().c_str());
         if (created) {
+            temporary.paths.push_back(std::move(tempPath));
             temporary.owned = true;
             break;
         }
-        if (!fs::exists(temporary.path))
+        if (!fs::exists(tempPath))
             return created.error();
     }
     if (!temporary.owned)
         return ErrorCode::WriteError;
-    CreateCallback callback(files, options.onProgress);
     // Writers own the output and item streams until updateItems/destruction completes.
     auto result = writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback);
     if (callback.progressError() != ErrorCode::Ok)
         return callback.progressError();
     Z7_TRY(result);
     writer.reset();
-#ifdef _WIN32
-    if (!MoveFileExW(temporary.path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        return ErrorCode::WriteError;
-#else
-    std::error_code error;
-    fs::rename(temporary.path, target, error);
-    if (error)
-        return ErrorCode::WriteError;
-#endif
+    Z7_TRY(moveFileReplace(temporary.paths.front(), target));
     temporary.owned = false;
     return {};
 }

@@ -114,7 +114,7 @@ class GzWriter : public ArchiveWriter {
 static struct GzWReg {
     GzWReg() {
         core::ArchiveRegistry::instance().add(core::ArchiveHandlerEntry{
-            ArchiveFormatInfo{"GZip", {"gz", "gzip"}, "gz", {0x1F, 0x8B}, 0, true, 0, "Gzip"},
+            ArchiveFormatInfo{"GZip", {"gz", "gzip", "tgz", "tpz"}, "gz", {0x1F, 0x8B}, 0, true, 0, "Gzip"},
             nullptr, // Reader registered by GzHandler.cpp
             []() -> std::unique_ptr<ArchiveWriter> { return std::make_unique<GzWriter>(); }, nullptr});
     }

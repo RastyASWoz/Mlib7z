@@ -114,6 +114,33 @@ int main(int argc, char** argv) {
     fs::remove(renamed / "alpha.bin");
     verifyMissing(renamed / "gamma.data", 1);
 
+    const auto trailing5 = temp.path / "trailing-rar5";
+    fs::create_directory(trailing5);
+    fs::copy_file(rar5 / "archive.part1.rar", trailing5 / "archive.part1.rar");
+    fs::copy_file(rar5 / "archive.part2.rar", trailing5 / "archive.part2.rar");
+    verifyMissing(trailing5 / "archive.part1.rar", 3);
+    verifyMissing(trailing5 / "archive.part2.rar", 3);
+    fs::remove(trailing5 / "archive.part2.rar");
+    verifyMissing(trailing5 / "archive.part1.rar", 2);
+
+    const auto trailing5Enc = temp.path / "trailing-rar5-headers";
+    fs::create_directory(trailing5Enc);
+    const auto rar5Headers = fixtures / "rar-advanced/rar5-solid-headers";
+    fs::copy_file(rar5Headers / "archive.part1.rar", trailing5Enc / "archive.part1.rar");
+    fs::copy_file(rar5Headers / "archive.part2.rar", trailing5Enc / "archive.part2.rar");
+    const std::string rarSecret = u8"\u5BC6\u94A5\U0001F600-rar";
+    const auto encMissing = SmartVolumeResolver::resolve(trailing5Enc / "archive.part1.rar", rarSecret);
+    CHECK(encMissing.isMultiVolume);
+    CHECK(encMissing.status == ErrorCode::VolumeMissing);
+    CHECK(encMissing.missingVolumeIndex == 3);
+    CHECK(Archive::open(trailing5Enc / "archive.part1.rar", rarSecret).error() == ErrorCode::VolumeMissing);
+
+    const auto trailing4 = temp.path / "trailing-rar4";
+    fs::create_directory(trailing4);
+    fs::copy_file(rar4 / "archive.rar", trailing4 / "archive.rar");
+    fs::copy_file(rar4 / "archive.r00", trailing4 / "archive.r00");
+    verifyMissing(trailing4 / "archive.rar", 3);
+
     const auto single = fixtures / "header-encryption/headers.7z";
     const auto singleResult = SmartVolumeResolver::resolve(single);
     CHECK(singleResult.status == ErrorCode::Ok);

@@ -192,6 +192,215 @@ auto sniffVolumes(const std::vector<std::filesystem::path>& paths) -> Header {
     return sniffHeader(bytes.data(), size, {});
 }
 
+auto readExactAt(std::ifstream& file, UInt64 offset, Byte* dst, size_t size) -> bool {
+    if (offset > static_cast<UInt64>(std::numeric_limits<std::streamoff>::max()))
+        return false;
+    file.clear();
+    file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (!file)
+        return false;
+    file.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(size));
+    return static_cast<size_t>(file.gcount()) == size;
+}
+
+auto rar5VolumeHasNext(const std::filesystem::path& path, const std::string& password) -> bool {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file)
+        return false;
+    const auto endPos = file.tellg();
+    if (endPos < 8)
+        return false;
+    const UInt64 fileSize = static_cast<UInt64>(endPos);
+
+    Byte sig[8]{};
+    if (!readExactAt(file, 0, sig, sizeof(sig)))
+        return false;
+    if (std::memcmp(sig, "Rar!\x1a\x07\x01\x00", 8) != 0)
+        return false;
+
+    static const bool crcInitialized = [] {
+        CrcGenerateTable();
+        return true;
+    }();
+    (void)crcInitialized;
+
+    UInt64 pos = 8;
+    std::optional<rarCrypto::Key> headerKey;
+    constexpr UInt64 kMaxHeaderBytes = 1024 * 1024;
+
+    while (pos < fileSize) {
+        std::vector<Byte> clear;
+        UInt64 physicalEnd = 0;
+        size_t total = 0;
+        if (headerKey) {
+            if (fileSize - pos < 32)
+                return false;
+            Byte ivAndFirst[32]{};
+            if (!readExactAt(file, pos, ivAndFirst, sizeof(ivAndFirst)))
+                return false;
+            try {
+                auto first = rarCrypto::decrypt(ivAndFirst + 16, 16, *headerKey, ivAndFirst);
+                const Byte* cur = first.data() + 4;
+                const Byte* curEnd = first.data() + first.size();
+                UInt64 bodySize = 0;
+                if (!readVar(cur, curEnd, bodySize))
+                    return false;
+                const UInt64 total64 = 4 + static_cast<UInt64>(cur - (first.data() + 4)) + bodySize;
+                if (total64 < 7 || total64 > kMaxHeaderBytes || total64 > fileSize - (pos + 16))
+                    return false;
+                total = static_cast<size_t>(total64);
+                const size_t padded = (total + 15) & ~size_t(15);
+                if (padded > fileSize - (pos + 16))
+                    return false;
+                if (padded == 16) {
+                    clear = std::move(first);
+                } else {
+                    std::vector<Byte> enc(padded);
+                    if (!readExactAt(file, pos + 16, enc.data(), padded))
+                        return false;
+                    clear = rarCrypto::decrypt(enc.data(), padded, *headerKey, ivAndFirst);
+                }
+                physicalEnd = pos + 16 + padded;
+            } catch (const rarCrypto::Invalid&) {
+                return false;
+            }
+        } else {
+            if (fileSize - pos < 7)
+                return false;
+            const size_t probeLen = static_cast<size_t>(std::min<UInt64>(fileSize - pos, 16));
+            Byte probe[16]{};
+            if (!readExactAt(file, pos, probe, probeLen))
+                return false;
+            const Byte* cur = probe + 4;
+            const Byte* curEnd = probe + probeLen;
+            UInt64 bodySize = 0;
+            if (!readVar(cur, curEnd, bodySize))
+                return false;
+            const UInt64 hdrPrefix = static_cast<UInt64>(cur - probe);
+            const UInt64 total64 = hdrPrefix + bodySize;
+            if (bodySize == 0 || total64 > kMaxHeaderBytes || total64 > fileSize - pos)
+                return false;
+            total = static_cast<size_t>(total64);
+            clear.resize(total);
+            if (total <= probeLen) {
+                std::memcpy(clear.data(), probe, total);
+            } else if (!readExactAt(file, pos, clear.data(), total)) {
+                return false;
+            }
+            physicalEnd = pos + total;
+        }
+
+        if (CrcCalc(clear.data() + 4, total - 4) != GetUi32(clear.data()))
+            return false;
+        const Byte* cursor = clear.data() + 4;
+        const Byte* end = clear.data() + total;
+        UInt64 ignoredSize = 0;
+        if (!readVar(cursor, end, ignoredSize))
+            return false;
+        UInt64 type = 0, flags = 0, extra = 0, packed = 0;
+        if (!readVar(cursor, end, type) || !readVar(cursor, end, flags))
+            return false;
+        if ((flags & 1) && !readVar(cursor, end, extra))
+            return false;
+        if ((flags & 2) && !readVar(cursor, end, packed))
+            return false;
+        if (extra > static_cast<UInt64>(end - cursor) || packed > fileSize - physicalEnd)
+            return false;
+
+        if (type == 4) {
+            if (password.empty())
+                return false;
+            UInt64 version = 0, encFlags = 0;
+            if (!readVar(cursor, end, version) || version != 0 || !readVar(cursor, end, encFlags) ||
+                (encFlags & ~UInt64(3)) || end - cursor < 17)
+                return false;
+            const auto iterations = *cursor++;
+            const auto* salt = cursor;
+            cursor += 16;
+            if (end - cursor != ((encFlags & 1) ? 12 : 0))
+                return false;
+            try {
+                auto key = rarCrypto::key5(password, salt, iterations);
+                if ((encFlags & 1) && !std::equal(key.check.begin(), key.check.end(), cursor))
+                    return false;
+                headerKey = key;
+            } catch (const rarCrypto::Invalid&) {
+                return false;
+            }
+        } else if (type == 5) {
+            UInt64 endFlags = 0;
+            if (!readVar(cursor, end, endFlags))
+                return false;
+            return (endFlags & 1) != 0;
+        }
+        pos = physicalEnd + packed;
+    }
+    return false;
+}
+
+auto rar4VolumeHasNext(const std::filesystem::path& path) -> bool {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file)
+        return false;
+    const auto endPos = file.tellg();
+    if (endPos < 7)
+        return false;
+    const UInt64 fileSize = static_cast<UInt64>(endPos);
+
+    Byte sig[7]{};
+    if (!readExactAt(file, 0, sig, sizeof(sig)))
+        return false;
+    if (std::memcmp(sig, "Rar!\x1a\x07\x00", 7) != 0)
+        return false;
+
+    static const bool crcInitialized = [] {
+        CrcGenerateTable();
+        return true;
+    }();
+    (void)crcInitialized;
+
+    UInt64 pos = 7;
+    while (pos + 7 <= fileSize) {
+        Byte base[7]{};
+        if (!readExactAt(file, pos, base, sizeof(base)))
+            return false;
+        const Byte type = base[2];
+        const UInt16 flags = static_cast<UInt16>(base[3]) | (static_cast<UInt16>(base[4]) << 8);
+        const UInt16 size = static_cast<UInt16>(base[5]) | (static_cast<UInt16>(base[6]) << 8);
+        if (size < 7 || size > fileSize - pos)
+            return false;
+        std::vector<Byte> hdr(size);
+        if (!readExactAt(file, pos, hdr.data(), size))
+            return false;
+        if (static_cast<UInt16>(CrcCalc(hdr.data() + 2, size - 2)) != GetUi16(hdr.data()))
+            return false;
+        if (type == 0x73 && (flags & 0x80))
+            return false;
+        if (type == 0x7B)
+            return (flags & 1) != 0;
+
+        UInt64 packed = 0;
+        if (type == 0x74) {
+            if (size < 32)
+                return false;
+            packed = GetUi32(hdr.data() + 7);
+            if (flags & 0x100) {
+                if (size < 40)
+                    return false;
+                packed |= static_cast<UInt64>(GetUi32(hdr.data() + 32)) << 32;
+            }
+        } else if (flags & 0x8000) {
+            if (size < 11)
+                return false;
+            packed = GetUi32(hdr.data() + 7);
+        }
+        if (packed > fileSize - (pos + size))
+            return false;
+        pos += size + packed;
+    }
+    return false;
+}
+
 auto failure(ErrorCode error) -> VolumeResolveResult {
     VolumeResolveResult result;
     result.status = error;
@@ -284,6 +493,16 @@ auto resolveFiles(const std::filesystem::path& inputPath, const std::string& pas
         result.status = ErrorCode::VolumeMissing;
         result.missingVolumeIndex = expected;
         return result;
+    }
+    if (!result.volumes.empty() && input.header.multi) {
+        const auto& lastVolume = result.volumes.back();
+        const bool hasMore = (input.header.rarVersion == 5 && rar5VolumeHasNext(lastVolume, password)) ||
+                             (input.header.rarVersion == 4 && rar4VolumeHasNext(lastVolume));
+        if (hasMore) {
+            result.status = ErrorCode::VolumeMissing;
+            result.missingVolumeIndex = expected;
+            return result;
+        }
     }
     if (kind == Naming::Raw && !sniffVolumes(result.volumes).rawSignature)
         result.status = ErrorCode::NoArchive;

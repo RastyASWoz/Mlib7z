@@ -16,6 +16,43 @@ static constexpr SizeT TAR_BLOCK_SIZE = 512;
 // Helpers
 // ================================================================
 
+static bool parseOctalStrict(const char* p, SizeT len, UInt64& val) {
+    val = 0;
+    SizeT i = 0;
+    while (i < len && p[i] == ' ')
+        ++i;
+    bool hasDigits = false;
+    while (i < len && p[i] >= '0' && p[i] <= '7') {
+        hasDigits = true;
+        if (val > (UINT64_MAX >> 3))
+            return false;
+        val = (val << 3) | static_cast<UInt64>(p[i] - '0');
+        ++i;
+    }
+    if (!hasDigits)
+        return false;
+    while (i < len) {
+        if (p[i] != ' ' && p[i] != '\0')
+            return false;
+        ++i;
+    }
+    return true;
+}
+
+static bool parseTarSize(const Byte* p, SizeT len, UInt64& val) {
+    if (len == 12 && (p[0] & 0x80) != 0) {
+        if (p[0] != 0x80)
+            return false;
+        if ((p[1] | p[2] | p[3]) != 0)
+            return false;
+        val = 0;
+        for (SizeT i = 4; i < 12; ++i)
+            val = (val << 8) | p[i];
+        return true;
+    }
+    return parseOctalStrict(reinterpret_cast<const char*>(p), len, val);
+}
+
 static UInt64 parseOctal(const char* p, SizeT len) {
     UInt64 val = 0;
     while (len > 0 && (*p == ' ' || *p == '0')) {
@@ -144,6 +181,20 @@ auto TarReader::parseHeader(UInt64 offset, Item& item) -> bool {
     if (blockIsAllZero(header, TAR_BLOCK_SIZE))
         return false;
 
+    // Validate 512-byte TAR header checksum (unsigned sum or legacy signed sum)
+    UInt64 headerChecksum = 0;
+    if (!parseOctalStrict(reinterpret_cast<const char*>(header + 148), 8, headerChecksum))
+        return false;
+    UInt32 unsignedSum = 0;
+    Int32 signedSum = 0;
+    for (SizeT i = 0; i < TAR_BLOCK_SIZE; ++i) {
+        const Byte b = (i >= 148 && i < 156) ? static_cast<Byte>(' ') : header[i];
+        unsignedSum += b;
+        signedSum += static_cast<signed char>(b);
+    }
+    if (headerChecksum != unsignedSum && static_cast<UInt32>(headerChecksum) != static_cast<UInt32>(signedSum))
+        return false;
+
     // name (0-99)
     char nameBuf[101] = {};
     std::memcpy(nameBuf, header, 100);
@@ -153,7 +204,8 @@ auto TarReader::parseHeader(UInt64 offset, Item& item) -> bool {
     item.mode = (UInt32)parseOctal((const char*)header + 100, 8);
 
     // size (124-135)
-    item.size = parseOctal((const char*)header + 124, 12);
+    if (!parseTarSize(header + 124, 12, item.size))
+        return false;
 
     // mtime (136-147)
     UInt64 mtimeRaw = parseOctal((const char*)header + 136, 12);
@@ -229,6 +281,8 @@ auto TarReader::open(std::unique_ptr<io::RandomAccessReader> stream, const UInt6
     if (!sz)
         return sz.error();
     UInt64 fileSize = sz.value();
+    if (fileSize < TAR_BLOCK_SIZE)
+        return ErrorCode::NoArchive;
 
     UInt64 offset = 0;
 
@@ -241,19 +295,22 @@ auto TarReader::open(std::unique_ptr<io::RandomAccessReader> stream, const UInt6
     bool hasPaxSize = false;
     bool hasPaxAtime = false, hasPaxCtime = false;
 
-    while (offset + TAR_BLOCK_SIZE * 2 <= fileSize) {
+    while (offset + TAR_BLOCK_SIZE <= fileSize) {
         Item item;
         if (!parseHeader(offset, item)) {
-            // Read one block to check for end-of-archive
             Byte block[TAR_BLOCK_SIZE];
             auto r = _stream->readAt(offset, block, TAR_BLOCK_SIZE);
             if (!r)
-                break;
+                return r.error();
+            if (r.value() < TAR_BLOCK_SIZE)
+                return ErrorCode::UnexpectedEnd;
             if (blockIsAllZero(block, TAR_BLOCK_SIZE))
                 break;
-            offset += TAR_BLOCK_SIZE;
-            continue;
+            return offset == 0 ? ErrorCode::NoArchive : ErrorCode::DataError;
         }
+
+        if (item.size > UINT64_MAX - TAR_BLOCK_SIZE * 2)
+            return ErrorCode::DataError;
 
         Byte tf = item.typeFlag;
 
@@ -264,11 +321,14 @@ auto TarReader::open(std::unique_ptr<io::RandomAccessReader> stream, const UInt6
                 gnuLongName.resize((size_t)item.size);
                 auto r = _stream->readAt(item.dataOffset, (Byte*)gnuLongName.data(), (SizeT)item.size);
                 if (!r || r.value() < item.size)
-                    break;
+                    return ErrorCode::UnexpectedEnd;
                 if (!gnuLongName.empty() && gnuLongName.back() == 0)
                     gnuLongName.pop_back(); // null terminator
             }
-            offset += TAR_BLOCK_SIZE + dataBlocks(item.size) * TAR_BLOCK_SIZE;
+            const UInt64 advance = TAR_BLOCK_SIZE + dataBlocks(item.size) * TAR_BLOCK_SIZE;
+            if (advance > UINT64_MAX - offset)
+                return ErrorCode::DataError;
+            offset += advance;
             if (callback)
                 callback->setCompleted(nullptr, &offset);
             continue;
@@ -281,11 +341,14 @@ auto TarReader::open(std::unique_ptr<io::RandomAccessReader> stream, const UInt6
                 gnuLongLink.resize((size_t)item.size);
                 auto r = _stream->readAt(item.dataOffset, (Byte*)gnuLongLink.data(), (SizeT)item.size);
                 if (!r || r.value() < item.size)
-                    break;
+                    return ErrorCode::UnexpectedEnd;
                 if (!gnuLongLink.empty() && gnuLongLink.back() == 0)
                     gnuLongLink.pop_back();
             }
-            offset += TAR_BLOCK_SIZE + dataBlocks(item.size) * TAR_BLOCK_SIZE;
+            const UInt64 advance = TAR_BLOCK_SIZE + dataBlocks(item.size) * TAR_BLOCK_SIZE;
+            if (advance > UINT64_MAX - offset)
+                return ErrorCode::DataError;
+            offset += advance;
             if (callback)
                 callback->setCompleted(nullptr, &offset);
             continue;

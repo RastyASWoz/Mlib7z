@@ -26,6 +26,10 @@ class ItemInfo(C.Structure):
         ("mtime_unix", C.c_uint32),
         ("is_dir", C.c_int),
         ("encrypted", C.c_int),
+        ("crc32", C.c_uint32),
+        ("has_crc", C.c_int),
+        ("sym_link", C.c_char_p),
+        ("hard_link", C.c_char_p),
     ]
 
 

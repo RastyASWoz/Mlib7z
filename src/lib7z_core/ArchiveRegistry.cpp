@@ -23,6 +23,11 @@ auto ArchiveRegistry::add(ArchiveHandlerEntry entry) -> void {
                 e.createReader = std::move(entry.createReader);
             if (entry.info.supportsWrite)
                 e.info.supportsWrite = true;
+            for (const auto& ext : entry.info.extensions) {
+                if (std::find(e.info.extensions.begin(), e.info.extensions.end(), ext) == e.info.extensions.end()) {
+                    e.info.extensions.push_back(ext);
+                }
+            }
             if (e.info.signature.empty() && !entry.info.signature.empty()) {
                 e.info.signature = std::move(entry.info.signature);
                 e.info.signatureOffset = entry.info.signatureOffset;

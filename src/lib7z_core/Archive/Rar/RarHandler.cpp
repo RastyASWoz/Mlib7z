@@ -147,9 +147,11 @@ class RarReader : public ArchiveReader {
     SizeT nextVolume(SizeT position, bool version5) const {
         while (position < _raw.size() && !_raw[position])
             ++position;
+        if (position == _raw.size())
+            throw Invalid{ErrorCode::VolumeMissing};
         const Byte marker[] = {'R', 'a', 'r', '!', 0x1A, 7};
         SizeT size = version5 ? 8 : 7;
-        if (position > _raw.size() || size > _raw.size() - position || std::memcmp(_raw.data() + position, marker, 6) ||
+        if (size > _raw.size() - position || std::memcmp(_raw.data() + position, marker, 6) ||
             _raw[position + 6] != (version5 ? 1 : 0) || (version5 && _raw[position + 7]))
             throw Invalid{ErrorCode::UnexpectedEnd};
         return position + size;

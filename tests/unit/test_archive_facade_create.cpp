@@ -92,10 +92,30 @@ static void testCpp(const fs::path& root, const fs::path& source, const Contents
     // All six formats round-trip through the public facade. Stream formats
     // recover their single filename from the archive path when none is stored.
     const auto single = source / "first.txt";
-    for (const auto* extension : {"gz", "bz2", "xz"}) {
+    for (const auto* extension : {"gz", "bz2", "xz", "tgz"}) {
         const auto archive = root / (std::string("first.txt.") + extension);
         REQUIRE(Archive::create(archive, single));
-        verify(archive, root / (std::string("out-") + extension), {{"first.txt", contents.at("first.txt")}});
+        const std::string expectedName = std::string(extension) == "tgz" ? "first.txt.tar" : "first.txt";
+        verify(archive, root / (std::string("out-") + extension), {{expectedName, contents.at("first.txt")}});
+    }
+
+    // Multi-volume split creation (.001, .002, ...)
+    {
+        CreateOptions splitOpts;
+        splitOpts.compressionLevel = 0;
+        splitOpts.method = "Copy";
+        splitOpts.solid = false;
+        splitOpts.baseDir = source;
+        splitOpts.volumeSize = 1500;
+        const auto splitBase = root / "split.7z";
+        REQUIRE(Archive::create(splitBase, std::vector<fs::path>{source}, splitOpts));
+        const auto part1 = root / "split.7z.001";
+        REQUIRE(fs::exists(part1));
+        REQUIRE(fs::exists(root / "split.7z.002"));
+        auto openedSplit = Archive::open(part1);
+        REQUIRE(openedSplit);
+        REQUIRE(openedSplit.value()->volumeCount() >= 2);
+        verify(part1, root / "out-split", contents);
     }
 
     CreateOptions options;

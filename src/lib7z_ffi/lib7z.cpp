@@ -49,6 +49,8 @@ struct mlib7z_archive_s {
     // Node storage keeps borrowed string pointers stable as other indices load.
     std::unordered_map<size_t, std::string> name_cache;
     std::unordered_map<size_t, std::string> raw_name_cache;
+    std::unordered_map<size_t, std::string> sym_link_cache;
+    std::unordered_map<size_t, std::string> hard_link_cache;
 };
 
 // ====================================================================
@@ -94,6 +96,64 @@ static auto progressCallback(mlib7z_progress_cb callback, void* userData) -> mli
     };
 }
 
+static auto toCreateOptions(const mlib7z_create_options_t* opts,
+                            mlib7z::CreateOptions& out) -> lib7z_error_t {
+    out = mlib7z::CreateOptions{};
+    if (!opts)
+        return LIB7Z_OK;
+    if (opts->compression_level < -1 || opts->compression_level > 9)
+        return LIB7Z_ERR_INVALID_ARG;
+    if (opts->solid < -1 || opts->solid > 1)
+        return LIB7Z_ERR_INVALID_ARG;
+    if (opts->header_encryption < -1 || opts->header_encryption > 1)
+        return LIB7Z_ERR_INVALID_ARG;
+    if (opts->format && *opts->format)
+        out.format = opts->format;
+    out.compressionLevel = opts->compression_level;
+    if (opts->method && *opts->method)
+        out.method = opts->method;
+    if (opts->solid >= 0)
+        out.solid = (opts->solid != 0);
+    if (opts->password)
+        out.password = opts->password;
+    if (opts->header_encryption >= 0)
+        out.headerEncryption = (opts->header_encryption != 0);
+    if (opts->encryption_method && *opts->encryption_method)
+        out.encryptionMethod = std::string(opts->encryption_method);
+    if (opts->base_dir && *opts->base_dir)
+        out.baseDir = std::filesystem::u8path(opts->base_dir);
+    out.volumeSize = opts->volume_size;
+    out.onProgress = progressCallback(opts->progress_cb, opts->user_data);
+    return LIB7Z_OK;
+}
+
+static auto toExtractOptions(const mlib7z_extract_options_t* opts,
+                             mlib7z::ExtractOptions& out) -> lib7z_error_t {
+    out = mlib7z::ExtractOptions{};
+    if (!opts)
+        return LIB7Z_OK;
+    switch (opts->overwrite_policy) {
+    case MLIB7Z_OVERWRITE_ALWAYS: out.overwritePolicy = mlib7z::OverwritePolicy::Always; break;
+    case MLIB7Z_OVERWRITE_SKIP: out.overwritePolicy = mlib7z::OverwritePolicy::Skip; break;
+    case MLIB7Z_OVERWRITE_RENAME_OUTPUT: out.overwritePolicy = mlib7z::OverwritePolicy::RenameOutput; break;
+    case MLIB7Z_OVERWRITE_RENAME_EXISTING: out.overwritePolicy = mlib7z::OverwritePolicy::RenameExisting; break;
+    default: return LIB7Z_ERR_INVALID_ARG;
+    }
+    if (opts->error_policy != MLIB7Z_ERROR_POLICY_ABORT &&
+        opts->error_policy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE)
+        return LIB7Z_ERR_INVALID_ARG;
+    out.errorPolicy = opts->error_policy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE
+                          ? mlib7z::ErrorPolicy::SkipAndContinue
+                          : mlib7z::ErrorPolicy::Abort;
+    out.preserveTimestamps = (opts->preserve_timestamps != 0);
+    out.preservePosixAttributes = (opts->preserve_posix_attributes != 0);
+    out.preserveLinks = (opts->preserve_links != 0);
+    out.stripPath = (opts->strip_path != 0);
+    out.preserveAlternateStreams = (opts->preserve_alternate_streams != 0);
+    out.onProgress = progressCallback(opts->progress_cb, opts->user_data);
+    return LIB7Z_OK;
+}
+
 // ====================================================================
 // Library lifecycle
 // ====================================================================
@@ -101,6 +161,28 @@ extern "C" {
 // ====================================================================
 // Modern Archive facade: every entry point contains C++ exceptions.
 // ====================================================================
+LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options) {
+    if (!options)
+        return;
+    *options = {};
+    options->compression_level = -1;
+    options->solid = -1;
+    options->header_encryption = -1;
+}
+
+LIB7Z_API void mlib7z_extract_options_init(mlib7z_extract_options_t* options) {
+    if (!options)
+        return;
+    *options = {};
+    options->overwrite_policy = MLIB7Z_OVERWRITE_ALWAYS;
+    options->preserve_timestamps = 1;
+    options->preserve_posix_attributes = 1;
+    options->preserve_links = 1;
+    options->strip_path = 0;
+    options->error_policy = MLIB7Z_ERROR_POLICY_ABORT;
+    options->preserve_alternate_streams = 0;
+}
+
 LIB7Z_API lib7z_error_t mlib7z_create_archive(const char* archive_path, const char** file_paths, size_t file_count,
                                               const char* password) {
     return mlib7z_create_archive_with_progress(archive_path, file_paths, file_count, password, nullptr, nullptr);
@@ -109,9 +191,22 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive(const char* archive_path, const ch
 LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_path, const char** file_paths,
                                                             size_t file_count, const char* password,
                                                             mlib7z_progress_cb cb, void* user_data) {
+    mlib7z_create_options_t opts{};
+    mlib7z_create_options_init(&opts);
+    opts.password = password;
+    opts.progress_cb = cb;
+    opts.user_data = user_data;
+    return mlib7z_create_archive_ex(archive_path, file_paths, file_count, &opts);
+}
+
+LIB7Z_API lib7z_error_t mlib7z_create_archive_ex(const char* archive_path, const char** file_paths, size_t file_count,
+                                                 const mlib7z_create_options_t* options) {
     try {
         if (!archive_path || !*archive_path || !file_paths || !file_count || file_count > UINT32_MAX)
             return LIB7Z_ERR_INVALID_ARG;
+        mlib7z::CreateOptions cppOptions;
+        if (const auto err = toCreateOptions(options, cppOptions); err != LIB7Z_OK)
+            return err;
         std::vector<std::filesystem::path> paths;
         paths.reserve(file_count);
         for (size_t i = 0; i < file_count; ++i) {
@@ -119,10 +214,7 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_
                 return LIB7Z_ERR_INVALID_ARG;
             paths.push_back(std::filesystem::u8path(file_paths[i]));
         }
-        mlib7z::CreateOptions options;
-        options.password = password ? password : "";
-        options.onProgress = progressCallback(cb, user_data);
-        auto result = mlib7z::Archive::create(std::filesystem::u8path(archive_path), paths, options);
+        auto result = mlib7z::Archive::create(std::filesystem::u8path(archive_path), paths, cppOptions);
         return result ? LIB7Z_OK : toCErr(result.error());
     } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -131,9 +223,20 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_
 
 LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory(const char* archive_path, const char* dir_path,
                                                              const char* password) {
+    mlib7z_create_options_t opts{};
+    mlib7z_create_options_init(&opts);
+    opts.password = password;
+    return mlib7z_create_archive_from_directory_ex(archive_path, dir_path, &opts);
+}
+
+LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory_ex(const char* archive_path, const char* dir_path,
+                                                                const mlib7z_create_options_t* options) {
     try {
         if (!archive_path || !*archive_path || !dir_path || !*dir_path)
             return LIB7Z_ERR_INVALID_ARG;
+        mlib7z::CreateOptions cppOptions;
+        if (const auto err = toCreateOptions(options, cppOptions); err != LIB7Z_OK)
+            return err;
         const auto source = std::filesystem::u8path(dir_path);
         std::error_code error;
         const bool directory = std::filesystem::is_directory(source, error);
@@ -141,9 +244,7 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory(const char* archive
             return error == std::errc::no_such_file_or_directory ? LIB7Z_ERR_FILE_NOT_FOUND : LIB7Z_ERR_READ_ERROR;
         if (!directory)
             return LIB7Z_ERR_INVALID_ARG;
-        mlib7z::CreateOptions options;
-        options.password = password ? password : "";
-        auto result = mlib7z::Archive::create(std::filesystem::u8path(archive_path), source, options);
+        auto result = mlib7z::Archive::create(std::filesystem::u8path(archive_path), source, cppOptions);
         return result ? LIB7Z_OK : toCErr(result.error());
     } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -210,6 +311,8 @@ LIB7Z_API lib7z_error_t mlib7z_unlock(mlib7z_archive_t archive, const char* pass
             return toCErr(result.error());
         archive->name_cache.clear();
         archive->raw_name_cache.clear();
+        archive->sym_link_cache.clear();
+        archive->hard_link_cache.clear();
         return LIB7Z_OK;
     } catch (const std::exception&) { return LIB7Z_ERR_FAIL; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -243,6 +346,8 @@ LIB7Z_API lib7z_error_t mlib7z_set_encoding(mlib7z_archive_t archive, const char
             return toCErr(result.error());
         archive->name_cache.clear();
         archive->raw_name_cache.clear();
+        archive->sym_link_cache.clear();
+        archive->hard_link_cache.clear();
         return LIB7Z_OK;
     } catch (const std::exception&) { return LIB7Z_ERR_FAIL; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -384,8 +489,16 @@ LIB7Z_API lib7z_error_t mlib7z_item_info(mlib7z_archive_t archive, size_t index,
             return toCErr(result.error());
         auto& item = result.value();
         const auto cached = archive->name_cache.try_emplace(index, std::move(item.name)).first;
+        const char* symLink = nullptr;
+        if (!item.symLink.empty())
+            symLink = archive->sym_link_cache.try_emplace(index, std::move(item.symLink)).first->second.c_str();
+        const char* hardLink = nullptr;
+        if (!item.hardLink.empty())
+            hardLink = archive->hard_link_cache.try_emplace(index, std::move(item.hardLink)).first->second.c_str();
         *out_info = {cached->second.c_str(), item.size,          item.packedSize,
-                     unixTime(item),         item.isDir ? 1 : 0, item.encrypted ? 1 : 0};
+                     unixTime(item),         item.isDir ? 1 : 0, item.encrypted ? 1 : 0,
+                     item.crc.value_or(0),   item.crc.has_value() ? 1 : 0,
+                     symLink,                hardLink};
         return LIB7Z_OK;
     } catch (const std::exception&) { return LIB7Z_ERR_FAIL; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -446,18 +559,94 @@ LIB7Z_API lib7z_error_t mlib7z_extract_all_with_progress(mlib7z_archive_t archiv
 
 LIB7Z_API lib7z_error_t mlib7z_extract_all_ex(mlib7z_archive_t archive, const char* dest_dir,
                                               mlib7z_error_policy_t error_policy) {
+    mlib7z_extract_options_t opts{};
+    mlib7z_extract_options_init(&opts);
+    opts.error_policy = error_policy;
+    return mlib7z_extract_all_with_options(archive, dest_dir, &opts);
+}
+
+LIB7Z_API lib7z_error_t mlib7z_extract_all_with_options(mlib7z_archive_t archive, const char* dest_dir,
+                                                        const mlib7z_extract_options_t* options) {
     try {
         if (!archive || !dest_dir || !*dest_dir)
             return LIB7Z_ERR_INVALID_ARG;
-        if (error_policy != MLIB7Z_ERROR_POLICY_ABORT && error_policy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE)
-            return LIB7Z_ERR_INVALID_ARG;
-        mlib7z::ExtractOptions options;
-        options.errorPolicy = error_policy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE
-                                  ? mlib7z::ErrorPolicy::SkipAndContinue
-                                  : mlib7z::ErrorPolicy::Abort;
-        const auto result = archive->facade->extractAll(std::filesystem::u8path(dest_dir), options);
+        mlib7z::ExtractOptions cppOptions;
+        if (const auto err = toExtractOptions(options, cppOptions); err != LIB7Z_OK)
+            return err;
+        const auto result = archive->facade->extractAll(std::filesystem::u8path(dest_dir), cppOptions);
         return result ? LIB7Z_OK : toCErr(result.error());
-    } catch (const std::exception&) { return LIB7Z_ERR_FAIL; } catch (...) {
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+
+LIB7Z_API lib7z_error_t mlib7z_extract_indices(mlib7z_archive_t archive, const size_t* indices, size_t index_count,
+                                               const char* dest_dir, const mlib7z_extract_options_t* options,
+                                               size_t* out_ok_count, size_t* out_err_count) {
+    try {
+        if (out_ok_count)
+            *out_ok_count = 0;
+        if (out_err_count)
+            *out_err_count = 0;
+        if (!archive || !dest_dir || !*dest_dir || (index_count && !indices))
+            return LIB7Z_ERR_INVALID_ARG;
+        mlib7z::ExtractOptions cppOptions;
+        if (const auto err = toExtractOptions(options, cppOptions); err != LIB7Z_OK)
+            return err;
+        std::vector<size_t> selected;
+        if (index_count)
+            selected.assign(indices, indices + index_count);
+        auto result = archive->facade->extract(selected, std::filesystem::u8path(dest_dir), cppOptions);
+        if (!result)
+            return toCErr(result.error());
+        if (out_ok_count)
+            *out_ok_count = result->okCount;
+        if (out_err_count)
+            *out_err_count = result->errCount;
+        if (result->errCount && cppOptions.errorPolicy == mlib7z::ErrorPolicy::Abort)
+            return LIB7Z_ERR_DATA_ERROR;
+        return LIB7Z_OK;
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+
+LIB7Z_API lib7z_error_t mlib7z_extract_item_to_file(mlib7z_archive_t archive, size_t index, const char* dest_path,
+                                                    const mlib7z_extract_options_t* options) {
+    try {
+        if (!archive || !dest_path || !*dest_path || index >= archive->facade->count())
+            return LIB7Z_ERR_INVALID_ARG;
+        mlib7z::ExtractOptions cppOptions;
+        if (const auto err = toExtractOptions(options, cppOptions); err != LIB7Z_OK)
+            return err;
+        const auto result = archive->facade->extractItem(index, std::filesystem::u8path(dest_path), cppOptions);
+        return result ? LIB7Z_OK : toCErr(result.error());
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+
+LIB7Z_API lib7z_error_t mlib7z_test(mlib7z_archive_t archive, const size_t* indices, size_t index_count,
+                                    size_t* out_ok_count, size_t* out_err_count) {
+    try {
+        if (out_ok_count)
+            *out_ok_count = 0;
+        if (out_err_count)
+            *out_err_count = 0;
+        if (!archive || (index_count && !indices))
+            return LIB7Z_ERR_INVALID_ARG;
+        std::vector<size_t> selected;
+        if (index_count)
+            selected.assign(indices, indices + index_count);
+        auto result = archive->facade->test(selected);
+        if (!result)
+            return toCErr(result.error());
+        if (out_ok_count)
+            *out_ok_count = result->okCount;
+        if (out_err_count)
+            *out_err_count = result->errCount;
+        return result->errCount ? LIB7Z_ERR_DATA_ERROR : LIB7Z_OK;
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
         return LIB7Z_ERR_FAIL;
     }
 }

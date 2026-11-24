@@ -75,6 +75,7 @@ struct CreateOptions {
     std::optional<bool> headerEncryption = std::nullopt;
     std::optional<std::string> encryptionMethod = std::nullopt;
     std::filesystem::path baseDir = "";
+    uint64_t volumeSize = 0; // 0 = single file; >0 splits output into .001, .002, ...
     ProgressCallback onProgress = nullptr;
 };
 

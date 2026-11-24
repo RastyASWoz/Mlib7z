@@ -236,7 +236,9 @@ class Z7zReader : public ArchiveReader {
         std::string name;
         std::string rawName;
         UInt64 size;
+        UInt64 packedSize;
         UInt32 crc;
+        bool crcDefined;
         bool isDir;
         bool encrypted;
     };
@@ -339,7 +341,15 @@ class Z7zReader : public ArchiveReader {
             FileInfo fi;
             fi.isDir = SzArEx_IsDir(&_db, i);
             fi.size = SzArEx_GetFileSize(&_db, i);
-            fi.crc = SzBitWithVals_Check(&_db.CRCs, i) ? _db.CRCs.Vals[i] : 0;
+            fi.packedSize = 0;
+            const UInt32 folderIndex = _db.FileToFolder[i];
+            if (folderIndex < _db.db.NumFolders && _db.FolderToFile[folderIndex] == i) {
+                const UInt32 startPack = _db.db.FoStartPackStreamIndex[folderIndex];
+                const UInt32 endPack = _db.db.FoStartPackStreamIndex[folderIndex + 1];
+                fi.packedSize = _db.db.PackPositions[endPack] - _db.db.PackPositions[startPack];
+            }
+            fi.crcDefined = SzBitWithVals_Check(&_db.CRCs, i);
+            fi.crc = fi.crcDefined ? _db.CRCs.Vals[i] : 0;
             fi.encrypted = _hasEncryptedHeader ||
                            (_db.FileToFolder[i] < _folderEncrypted.size() && _folderEncrypted[_db.FileToFolder[i]]);
 
@@ -387,9 +397,10 @@ class Z7zReader : public ArchiveReader {
         ai.rawName = fi.rawName;
         ai.nameIsUnicode = true;
         ai.size = fi.size;
-        ai.packedSize = 0;
+        ai.packedSize = fi.packedSize;
         ai.isDir = fi.isDir;
-        ai.crc = fi.crc;
+        if (fi.crcDefined)
+            ai.crc = fi.crc;
         ai.encrypted = fi.encrypted;
         if (SzBitWithVals_Check(&_db.MTime, index)) {
             const auto& ticks = _db.MTime.Vals[index];

@@ -946,6 +946,7 @@ class ArchiveImpl : public Archive {
         const auto total = selected->empty() ? count() : selected->size();
         for (size_t position = 0; position < total; ++position) {
             const auto index = selected->empty() ? static_cast<lib7z::UInt32>(position) : (*selected)[position];
+            Z7_TRY(checkPassword(index));
             callback.beginItem(index);
             Z7_TRY(_reader->extract(&index, 1, 1, &callback));
         }

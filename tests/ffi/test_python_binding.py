@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes as C
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,18 +15,21 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "tests" / "corpus"
 ENCRYPTION = ROOT / "tests" / "fixtures" / "header-encryption"
 LIB7Z_OK = 0
-INVALID_ARG, FAIL, WRONG_PASSWORD = 5, 11, 100
+CRC_ERROR, UNSUPPORTED, INVALID_ARG, FAIL, WRONG_PASSWORD = 3, 4, 5, 11, 100
 FILE_NOT_FOUND, PASSWORD_REQUIRED = 105, 107
 ABORT, SKIP_AND_CONTINUE = 0, 1
+OVERWRITE_ALWAYS, OVERWRITE_SKIP, OVERWRITE_RENAME_OUTPUT, OVERWRITE_RENAME_EXISTING = 0, 1, 2, 3
 Handle = C.c_void_p
 BytePointer = C.POINTER(C.c_uint8)
 SizePointer = C.POINTER(C.c_size_t)
+ProgressCallback = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)
 
 
 class ItemInfo(C.Structure):
@@ -36,6 +40,40 @@ class ItemInfo(C.Structure):
         ("mtime_unix", C.c_uint32),
         ("is_dir", C.c_int),
         ("encrypted", C.c_int),
+        ("crc32", C.c_uint32),
+        ("has_crc", C.c_int),
+        ("sym_link", C.c_char_p),
+        ("hard_link", C.c_char_p),
+    ]
+
+
+class ExtractOptions(C.Structure):
+    _fields_ = [
+        ("overwrite_policy", C.c_int),
+        ("preserve_timestamps", C.c_int),
+        ("preserve_posix_attributes", C.c_int),
+        ("preserve_links", C.c_int),
+        ("strip_path", C.c_int),
+        ("error_policy", C.c_int),
+        ("preserve_alternate_streams", C.c_int),
+        ("progress_cb", ProgressCallback),
+        ("user_data", C.c_void_p),
+    ]
+
+
+class CreateOptions(C.Structure):
+    _fields_ = [
+        ("format", C.c_char_p),
+        ("compression_level", C.c_int),
+        ("method", C.c_char_p),
+        ("solid", C.c_int),
+        ("password", C.c_char_p),
+        ("header_encryption", C.c_int),
+        ("encryption_method", C.c_char_p),
+        ("base_dir", C.c_char_p),
+        ("volume_size", C.c_uint64),
+        ("progress_cb", ProgressCallback),
+        ("user_data", C.c_void_p),
     ]
 
 
@@ -80,10 +118,24 @@ def load_library(path):
         "mlib7z_free_memory": (None, [BytePointer]),
         "mlib7z_extract_all": (C.c_int, [Handle, C.c_char_p]),
         "mlib7z_extract_all_ex": (C.c_int, [Handle, C.c_char_p, C.c_int]),
+        "mlib7z_extract_options_init": (None, [C.POINTER(ExtractOptions)]),
+        "mlib7z_extract_all_with_options": (C.c_int, [Handle, C.c_char_p, C.POINTER(ExtractOptions)]),
+        "mlib7z_extract_indices": (
+            C.c_int, [Handle, SizePointer, C.c_size_t, C.c_char_p, C.POINTER(ExtractOptions), SizePointer, SizePointer]
+        ),
+        "mlib7z_extract_item_to_file": (C.c_int, [Handle, C.c_size_t, C.c_char_p, C.POINTER(ExtractOptions)]),
+        "mlib7z_test": (C.c_int, [Handle, SizePointer, C.c_size_t, SizePointer, SizePointer]),
+        "mlib7z_create_options_init": (None, [C.POINTER(CreateOptions)]),
         "mlib7z_create_archive": (
             C.c_int, [C.c_char_p, C.POINTER(C.c_char_p), C.c_size_t, C.c_char_p]
         ),
+        "mlib7z_create_archive_ex": (
+            C.c_int, [C.c_char_p, C.POINTER(C.c_char_p), C.c_size_t, C.POINTER(CreateOptions)]
+        ),
         "mlib7z_create_archive_from_directory": (C.c_int, [C.c_char_p, C.c_char_p, C.c_char_p]),
+        "mlib7z_create_archive_from_directory_ex": (
+            C.c_int, [C.c_char_p, C.c_char_p, C.POINTER(CreateOptions)]
+        ),
         "lib7z_writer_create": (C.c_int, [C.POINTER(Handle), C.c_char_p, C.c_char_p]),
         "lib7z_writer_add_file": (C.c_int, [Handle, C.c_char_p, C.c_char_p]),
         "lib7z_writer_add_data": (C.c_int, [Handle, C.c_char_p, BytePointer, C.c_size_t, C.c_int]),
@@ -518,6 +570,167 @@ class PythonBindingTests(unittest.TestCase):
         self.assertFalse(failed.value)
         self.lib.mlib7z_close(None)
         self.lib.mlib7z_free_memory(None)
+
+    def test_create_options_and_multivolume_ffi(self):
+        source, contents = self.make_source()
+        large = self.work / "payload.bin"
+        large_data = (b"MLIB7Z-COMPRESSIBLE-BLOCK-" * 400)
+        large.write_bytes(large_data)
+        sources = (C.c_char_p * 2)(utf8(source / "hello.txt"), utf8(large))
+
+        # Explicit format override + 7z options (level, non-solid, header encryption, method)
+        opts = CreateOptions()
+        self.lib.mlib7z_create_options_init(C.byref(opts))
+        opts.format = b"7z"
+        opts.compression_level = 9
+        opts.method = b"Copy"
+        opts.solid = 0
+        opts.password = b"mhe-secret"
+        opts.header_encryption = 1
+        out_bin = self.work / "custom.bin"
+        self.assertEqual(self.lib.mlib7z_create_archive_ex(utf8(out_bin), sources, 2, C.byref(opts)), LIB7Z_OK)
+        with self.opened(out_bin, status=PASSWORD_REQUIRED) as locked:
+            self.assertEqual(self.lib.mlib7z_is_header_encrypted(locked), 1)
+        with self.opened(out_bin, password=b"mhe-secret") as handle:
+            self.assertEqual(self.text(handle, "mlib7z_format_name"), "7z")
+            infos = self.items(handle)
+            self.assertEqual(len(infos), 2)
+            for info in infos:
+                self.assertEqual(info.has_crc, 1)
+                self.assertGreater(info.packed_size, 0)
+            self.assertEqual(infos[1].crc32, zlib.crc32(large_data))
+            self.assertEqual(infos[1].packed_size, len(large_data))
+
+        # ZIP ZipCrypto + Store level 0
+        zip_opts = CreateOptions()
+        self.lib.mlib7z_create_options_init(C.byref(zip_opts))
+        zip_opts.compression_level = 0
+        zip_opts.method = b"Store"
+        zip_opts.password = b"zip-pwd"
+        zip_opts.encryption_method = b"ZipCrypto"
+        out_zip = self.work / "zipcrypto.zip"
+        self.assertEqual(self.lib.mlib7z_create_archive_ex(utf8(out_zip), sources, 2, C.byref(zip_opts)), LIB7Z_OK)
+        with zipfile.ZipFile(out_zip) as zf:
+            zf.setpassword(b"zip-pwd")
+            self.assertEqual(zf.read("payload.bin"), large_data)
+
+        # Multi-volume split writer via directory_ex + tgz writer
+        mv_opts = CreateOptions()
+        self.lib.mlib7z_create_options_init(C.byref(mv_opts))
+        mv_opts.compression_level = 0
+        mv_opts.method = b"Copy"
+        mv_opts.solid = 0
+        mv_opts.volume_size = 4096
+        mv_base = self.work / "split_dir.7z"
+        (source / "big.bin").write_bytes(large_data)
+        self.assertEqual(
+            self.lib.mlib7z_create_archive_from_directory_ex(utf8(mv_base), utf8(source), C.byref(mv_opts)),
+            LIB7Z_OK,
+        )
+        part1 = self.work / "split_dir.7z.001"
+        self.assertTrue(part1.is_file())
+        self.assertTrue((self.work / "split_dir.7z.002").is_file())
+        with self.opened(part1) as mv_handle:
+            self.assertGreaterEqual(self.count(mv_handle, "mlib7z_volume_count"), 2)
+            ok, err = C.c_size_t(), C.c_size_t()
+            self.assertEqual(self.lib.mlib7z_test(mv_handle, None, 0, C.byref(ok), C.byref(err)), LIB7Z_OK)
+            self.assertEqual(ok.value, 4)
+            self.assertEqual(err.value, 0)
+
+        # GzWriter .tgz extension
+        tgz_path = self.work / "bundle.tgz"
+        single_arr = (C.c_char_p * 1)(utf8(large))
+        self.assertEqual(self.lib.mlib7z_create_archive(utf8(tgz_path), single_arr, 1, None), LIB7Z_OK)
+        with self.opened(tgz_path) as tgz_handle:
+            self.assertEqual(self.text(tgz_handle, "mlib7z_format_name"), "GZip")
+            self.assertEqual(self.extract(tgz_handle, 0), large_data)
+
+    def test_extract_options_indices_test_and_item_metadata(self):
+        tar_buf = io.BytesIO()
+        with tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+            for name, data in (("dir/a.txt", b"alpha"), ("dir/b.txt", b"beta")):
+                ti = tarfile.TarInfo(name)
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+            sym = tarfile.TarInfo("dir/link.txt")
+            sym.type = tarfile.SYMTYPE
+            sym.linkname = "a.txt"
+            tf.addfile(sym)
+            hard = tarfile.TarInfo("dir/hard.txt")
+            hard.type = tarfile.LNKTYPE
+            hard.linkname = "dir/a.txt"
+            tf.addfile(hard)
+        tar_path = self.work / "links.tar"
+        tar_path.write_bytes(tar_buf.getvalue())
+
+        with self.opened(tar_path) as handle:
+            infos = self.items(handle)
+            self.assertEqual(infos[0].has_crc, 0)
+            self.assertIsNone(infos[0].sym_link)
+            self.assertEqual(infos[2].sym_link, b"a.txt")
+            self.assertEqual(infos[3].hard_link, b"dir/a.txt")
+
+            ext_opts = ExtractOptions()
+            self.lib.mlib7z_extract_options_init(C.byref(ext_opts))
+            ext_opts.strip_path = 1
+            ext_opts.preserve_links = 0
+            selected = (C.c_size_t * 2)(0, 2)
+            dest = self.work / "selected"
+            ok, err = C.c_size_t(), C.c_size_t()
+            self.assertEqual(
+                self.lib.mlib7z_extract_indices(handle, selected, 2, utf8(dest), C.byref(ext_opts), C.byref(ok), C.byref(err)),
+                LIB7Z_OK,
+            )
+            self.assertEqual((ok.value, err.value), (2, 0))
+            self.assertEqual((dest / "a.txt").read_bytes(), b"alpha")
+            self.assertFalse((dest / "b.txt").exists())
+            self.assertFalse((dest / "link.txt").exists())
+
+            dest_one = self.work / "selected_one"
+            one = (C.c_size_t * 1)(1)
+            self.assertEqual(
+                self.lib.mlib7z_extract_indices(handle, one, 1, utf8(dest_one), C.byref(ext_opts), C.byref(ok), C.byref(err)),
+                LIB7Z_OK,
+            )
+            self.assertEqual((ok.value, err.value), (1, 0))
+            self.assertEqual((dest_one / "b.txt").read_bytes(), b"beta")
+            self.assertFalse((dest_one / "a.txt").exists())
+
+            (dest / "a.txt").write_bytes(b"existing")
+            ext_opts.overwrite_policy = OVERWRITE_SKIP
+            self.assertEqual(self.lib.mlib7z_extract_all_with_options(handle, utf8(dest), C.byref(ext_opts)), LIB7Z_OK)
+            self.assertEqual((dest / "a.txt").read_bytes(), b"existing")
+
+            ext_opts.overwrite_policy = OVERWRITE_RENAME_OUTPUT
+            self.assertEqual(self.lib.mlib7z_extract_all_with_options(handle, utf8(dest), C.byref(ext_opts)), LIB7Z_OK)
+            self.assertEqual((dest / "a.txt").read_bytes(), b"existing")
+            self.assertEqual((dest / "a_1.txt").read_bytes(), b"alpha")
+
+            ext_opts.overwrite_policy = OVERWRITE_RENAME_EXISTING
+            self.assertEqual(self.lib.mlib7z_extract_all_with_options(handle, utf8(dest), C.byref(ext_opts)), LIB7Z_OK)
+            self.assertEqual((dest / "a.txt").read_bytes(), b"alpha")
+            self.assertEqual((dest / "a_2.txt").read_bytes(), b"existing")
+
+            single_out = self.work / "single_b.txt"
+            self.assertEqual(self.lib.mlib7z_extract_item_to_file(handle, 1, utf8(single_out), None), LIB7Z_OK)
+            self.assertEqual(single_out.read_bytes(), b"beta")
+
+        with self.opened(ENCRYPTION / "data-only.7z") as handle:
+            index = next(i for i, info in enumerate(self.items(handle)) if info.name == b"payload.txt")
+            idx_c = C.c_size_t(index)
+            self.assertEqual(self.lib.mlib7z_test(handle, C.byref(idx_c), 1, None, None), PASSWORD_REQUIRED)
+            self.assertEqual(self.lib.mlib7z_unlock(handle, b"wrong"), LIB7Z_OK)
+            self.assertEqual(self.lib.mlib7z_test(handle, C.byref(idx_c), 1, None, None), WRONG_PASSWORD)
+            self.assertEqual(self.lib.mlib7z_unlock(handle, b"secret"), LIB7Z_OK)
+            ok, err = C.c_size_t(), C.c_size_t()
+            self.assertEqual(self.lib.mlib7z_test(handle, None, 0, C.byref(ok), C.byref(err)), LIB7Z_OK)
+            self.assertEqual((ok.value, err.value), (3, 0))
+
+        bad_tar = self.work / "garbage.tar"
+        bad_tar.write_bytes(b"\xff" * 1024)
+        bad_handle = Handle()
+        self.assertNotEqual(self.lib.mlib7z_open_file(utf8(bad_tar), None, C.byref(bad_handle)), LIB7Z_OK)
+        self.assertFalse(bad_handle.value)
 
 
 def stream_worker(library, mode, source, target):

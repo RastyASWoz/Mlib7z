@@ -77,6 +77,10 @@ typedef struct {
     uint32_t mtime_unix; // UTC Unix seconds; 0 if unavailable or out of range.
     int is_dir;
     int encrypted;
+    uint32_t crc32;        // 0 if unavailable (see has_crc).
+    int has_crc;           // 1 if crc32 is defined, 0 otherwise.
+    const char* sym_link;  // UTF-8; borrowed like name, or NULL if absent.
+    const char* hard_link; // UTF-8; borrowed like name, or NULL if absent.
 } mlib7z_item_info_t;
 
 // Paths and passwords are UTF-8. NULL password means no password.
@@ -127,9 +131,60 @@ LIB7Z_API lib7z_error_t mlib7z_extract_all_with_progress(mlib7z_archive_t archiv
 
 typedef enum { MLIB7Z_ERROR_POLICY_ABORT = 0, MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE = 1 } mlib7z_error_policy_t;
 
+typedef enum {
+    MLIB7Z_OVERWRITE_ALWAYS = 0,
+    MLIB7Z_OVERWRITE_SKIP = 1,
+    MLIB7Z_OVERWRITE_RENAME_OUTPUT = 2,
+    MLIB7Z_OVERWRITE_RENAME_EXISTING = 3
+} mlib7z_overwrite_policy_t;
+
+typedef struct {
+    mlib7z_overwrite_policy_t overwrite_policy;
+    int preserve_timestamps;        // 0 = off, non-zero = on (default 1).
+    int preserve_posix_attributes;  // 0 = off, non-zero = on (default 1).
+    int preserve_links;             // 0 = off, non-zero = on (default 1).
+    int strip_path;                 // 0 = off (default), non-zero = on.
+    mlib7z_error_policy_t error_policy;
+    int preserve_alternate_streams; // 0 = off (default), non-zero = on.
+    mlib7z_progress_cb progress_cb;
+    void* user_data;
+} mlib7z_extract_options_t;
+
+LIB7Z_API void mlib7z_extract_options_init(mlib7z_extract_options_t* options);
+
 // With SKIP_AND_CONTINUE, completed extraction succeeds even if some items failed.
 LIB7Z_API lib7z_error_t mlib7z_extract_all_ex(mlib7z_archive_t archive, const char* dest_dir,
                                               mlib7z_error_policy_t error_policy);
+LIB7Z_API lib7z_error_t mlib7z_extract_all_with_options(mlib7z_archive_t archive, const char* dest_dir,
+                                                        const mlib7z_extract_options_t* options);
+// Extract selected indices to dest_dir. NULL/0 indices extracts all items.
+// out_ok_count and out_err_count are optional (may be NULL).
+LIB7Z_API lib7z_error_t mlib7z_extract_indices(mlib7z_archive_t archive, const size_t* indices, size_t index_count,
+                                               const char* dest_dir, const mlib7z_extract_options_t* options,
+                                               size_t* out_ok_count, size_t* out_err_count);
+// Extract one item to the exact output path dest_path.
+LIB7Z_API lib7z_error_t mlib7z_extract_item_to_file(mlib7z_archive_t archive, size_t index, const char* dest_path,
+                                                    const mlib7z_extract_options_t* options);
+// Test archive payload integrity in memory without writing to disk.
+// NULL/0 indices tests all items. out_ok_count and out_err_count are optional.
+LIB7Z_API lib7z_error_t mlib7z_test(mlib7z_archive_t archive, const size_t* indices, size_t index_count,
+                                    size_t* out_ok_count, size_t* out_err_count);
+
+typedef struct {
+    const char* format;            // UTF-8; NULL or "" selects archive_path's extension.
+    int compression_level;         // -1 = format default, or 0-9.
+    const char* method;            // UTF-8; NULL or "" for format default.
+    int solid;                     // -1 = format default, 0 = off, 1 = on.
+    const char* password;          // UTF-8; NULL or "" for no password.
+    int header_encryption;         // -1 = format default, 0 = off, 1 = on (-mhe).
+    const char* encryption_method; // UTF-8; NULL or "" for default (e.g. "AES256", "ZipCrypto").
+    const char* base_dir;          // UTF-8; NULL or "" for default relative root.
+    uint64_t volume_size;          // 0 = single file; >0 splits into .001, .002, ...
+    mlib7z_progress_cb progress_cb;
+    void* user_data;
+} mlib7z_create_options_t;
+
+LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options);
 
 // Create atomically, inferring the format from archive_path. All paths are UTF-8.
 // Each input keeps its top-level name. GZ/BZ2/XZ require a single regular file.
@@ -138,8 +193,12 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive(const char* archive_path, const ch
 LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_path, const char** file_paths,
                                                             size_t file_count, const char* password,
                                                             mlib7z_progress_cb cb, void* user_data);
+LIB7Z_API lib7z_error_t mlib7z_create_archive_ex(const char* archive_path, const char** file_paths, size_t file_count,
+                                                 const mlib7z_create_options_t* options);
 LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory(const char* archive_path, const char* dir_path,
                                                              const char* password);
+LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory_ex(const char* archive_path, const char* dir_path,
+                                                                const mlib7z_create_options_t* options);
 
 // ====================================================================
 // Opaque handle types

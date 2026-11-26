@@ -121,6 +121,12 @@ class IArchiveUpdateCallback : public codec::IProgress {
         (void)opRes;
         return {};
     }
+    // Optional: exact uncompressed length of getStream(). NotImplemented means unknown.
+    virtual auto getArchiveSize(UInt32 index, UInt64* size) -> VoidResult {
+        (void)index;
+        (void)size;
+        return ErrorCode::NotImplemented;
+    }
 };
 
 // ====================================================================

@@ -5,6 +5,7 @@
 #include "lib7z/core/CodecRegistry.h"
 #include "lib7z/io/MemoryStream.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -186,6 +187,96 @@ static void test_tar_multi() {
     auto item1 = reader->item(1);
     CHECK(item1.has_value() && item1->name == "beta.txt" && item1->size == bVec.size());
     std::fprintf(stderr, "  test_tar_multi PASSED\n");
+}
+
+// ============================================================
+// Tar streaming and unknown-size fallback
+// ============================================================
+class TarStreamingCallback : public TestUpdateCallback {
+    class Input : public io::SequentialReader {
+        const std::vector<Byte>& _data;
+        const std::vector<Byte>& _output;
+        SizeT _position = 0;
+        SizeT _headerEnd;
+
+      public:
+        Input(const std::vector<Byte>& data, const std::vector<Byte>& output, bool streaming)
+            : _data(data), _output(output), _headerEnd(streaming ? output.size() + 512 : 0) {}
+
+        auto read(Byte* buffer, SizeT size) -> Result<SizeT> override {
+            // Known-size input must be written as it is read, including short reads.
+            if (_headerEnd != 0)
+                CHECK(_output.size() >= _headerEnd + _position);
+            const SizeT count = std::min({size, _data.size() - _position, SizeT{32771}});
+            if (count != 0)
+                std::memcpy(buffer, _data.data() + _position, count);
+            _position += count;
+            return count;
+        }
+    };
+    std::vector<Byte>& _output;
+
+  public:
+    bool sizeKnown = true;
+    Int64 sizeAdjustment = 0;
+    explicit TarStreamingCallback(std::vector<Byte>& output) : _output(output) {}
+    auto getArchiveSize(UInt32 index, UInt64* size) -> VoidResult override {
+        if (!sizeKnown)
+            return ErrorCode::NotImplemented;
+        *size = static_cast<UInt64>(static_cast<Int64>(items[index].size()) + sizeAdjustment);
+        return {};
+    }
+    auto getStream(UInt32 index, std::unique_ptr<io::SequentialReader>* in) -> VoidResult override {
+        *in = std::make_unique<Input>(items[index], _output, sizeKnown);
+        return {};
+    }
+};
+
+static void test_tar_streaming() {
+    auto& reg = core::ArchiveRegistry::instance();
+    std::vector<Byte> data((2 << 20) + 137);
+    for (SizeT i = 0; i < data.size(); ++i)
+        data[i] = static_cast<Byte>(i * 17);
+    std::vector<Byte> reference;
+    // Exercise GNU long names, ustar prefixes, empty files and block padding.
+    const std::vector<std::string> names = {std::string(150, 'g'), "empty.txt",
+                                            std::string(80, 'p') + "/" + std::string(60, 'n')};
+    for (const bool known : {false, true}) {
+        std::vector<Byte> out;
+        TarStreamingCallback callback(out);
+        callback.sizeKnown = known;
+        callback.items = {data, {}, {1, 2, 3}};
+        callback.names = names;
+        auto writer = reg.createWriter("Tar");
+        CHECK(writer->updateItems(std::make_unique<ExternalBufferWriter>(out), 3, &callback));
+        if (!known)
+            reference = out;
+        else
+            CHECK(out == reference);
+
+        auto reader = reg.createReader("Tar");
+        CHECK(reader->open(std::make_unique<io::MemoryReader>(out)));
+        CHECK(reader->numItems() == 3);
+        for (UInt32 i = 0; i < 3; ++i) {
+            auto item = reader->item(i);
+            CHECK(item && item->name == names[i] && item->size == callback.items[i].size());
+        }
+        TestExtractCallback extracted;
+        CHECK(reader->extract(nullptr, 0xFFFFFFFF, 0, &extracted));
+        CHECK(extracted.results == callback.items);
+    }
+
+    // A source that shrinks or grows after its size is obtained must fail.
+    for (const Int64 adjustment : {-1, 1}) {
+        std::vector<Byte> out;
+        TarStreamingCallback callback(out);
+        callback.sizeAdjustment = adjustment;
+        callback.items = {{1, 2, 3}};
+        auto writer = reg.createWriter("Tar");
+        auto result = writer->updateItems(std::make_unique<ExternalBufferWriter>(out), 1, &callback);
+        CHECK(!result && result.error() == (adjustment > 0 ? ErrorCode::UnexpectedEnd : ErrorCode::DataError));
+    }
+    std::fprintf(stderr, "  test_tar_streaming PASSED\n");
 }
 
 // ============================================================
@@ -742,6 +833,7 @@ int main() {
     test_tar_roundtrip();
     test_tar_empty();
     test_tar_multi();
+    test_tar_streaming();
 
     std::printf("\n--- GZip ---\n");
     test_gz_roundtrip();

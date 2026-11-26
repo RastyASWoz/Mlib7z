@@ -2,11 +2,9 @@
 // Decompresses a single .bz2 stream using the BZip2 decoder via CodecRegistry (0x40202).
 // Pattern: see GzHandler.cpp
 #include "lib7z/core/CodecRegistry.h"
-#include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/SubStream.h"
 
 #include "../HandlerUtil.h"
-
-#include <vector>
 
 namespace lib7z::archive {
 namespace {
@@ -62,22 +60,11 @@ class Bz2Reader : public ArchiveReader {
 
         IntegrityWriter checked(out.get());
         if (_packSize > 0) {
-            // Read the entire compressed .bz2 stream (BZh header + blocks + footer)
-            std::vector<Byte> compressed((SizeT)_packSize);
-            auto rd = _stream->readAt(0, compressed.data(), (SizeT)_packSize);
-            if (!rd || rd.value() < _packSize)
-                return ErrorCode::DataError;
-
-            // Create BZip2 decoder via CodecRegistry (method ID 0x40202)
             auto decoder = core::CodecRegistry::instance().createDecoder(0x40202);
             if (!decoder)
                 return ErrorCode::NotImplemented;
-
-            // Decompress
-            io::MemoryReader memIn(compressed.data(), compressed.size());
-            auto result = decoder->code(memIn, checked, _packSize, {}, cb);
-            if (!result)
-                return result.error();
+            io::SubReader input(*_stream, 0, _packSize);
+            Z7_TRY(decoder->code(input, checked, _packSize, {}, cb));
         }
         if (cb)
             Z7_TRY(cb->setOperationResult(0));

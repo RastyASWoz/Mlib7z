@@ -31,7 +31,7 @@ def records(data):
         else:
             kind=data[position+2];flags,size=struct.unpack_from("<HH",data,position+3);end=position+size;cursor=position+7
             packed=struct.unpack_from("<I",data,cursor)[0] if flags&0x8000 else 0
-        yield {"start":position,"end":end,"packed":packed,"kind":kind,"fields":cursor}
+        yield {"start":position,"end":end,"packed":packed,"kind":kind,"fields":cursor,"flags":flags}
         position=end+packed
 
 

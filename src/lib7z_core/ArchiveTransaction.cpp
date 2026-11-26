@@ -71,6 +71,14 @@ class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
         return {};
     }
 
+    auto getArchiveSize(lib7z::UInt32 index, lib7z::UInt64* size) -> VoidResult override {
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+        std::error_code error;
+        *size = _files[index].isDir ? 0 : fs::file_size(_files[index].path, error);
+        return error ? VoidResult{ErrorCode::ReadError} : VoidResult{};
+    }
+
     auto getArchiveMTime(lib7z::UInt32 index, lib7z::FileTime* modified) -> VoidResult override {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;

@@ -178,26 +178,74 @@ class BzHuffDecoder {
 // MSB-first bit reader for BZip2
 // ================================================================
 class BzBitReader {
+    Byte _input[65536];
     const Byte* _p;
     const Byte* _lim;
+    io::SequentialReader* _stream;
+    std::optional<UInt64> _limit;
+    IProgress* _progress;
+    const UInt64* _written;
+    UInt64 _received;
     UInt64 _buf;
     unsigned _bits;
-    bool _failed = false;
+    bool _failed, _eof;
+    ErrorCode _error;
 
-  public:
-    void init(const Byte* data, SizeT sz) {
-        _p = data;
-        _lim = data + sz;
-        _buf = 0;
-        _bits = 0;
-        _failed = false;
+    bool refill() {
+        if (_eof || _error != ErrorCode::Ok)
+            return false;
+        SizeT request = sizeof(_input);
+        if (_limit)
+            request = (SizeT)std::min<UInt64>(request, *_limit - _received);
+        if (!request)
+            return false;
+        if (!reportProgress()) {
+            _error = ErrorCode::ProgressAbort;
+            return false;
+        }
+        auto result = _stream->read(_input, request);
+        if (!result) {
+            _error = result.error();
+            return false;
+        }
+        _p = _input;
+        _lim = _input + result.value();
+        _received += result.value();
+        _eof = _p == _lim;
+        if (_eof && _limit)
+            _error = ErrorCode::UnexpectedEnd;
+        return !_eof;
     }
 
-    UInt32 read(unsigned n) {
-        while (_bits < n && _p < _lim) {
+    void fillBits(unsigned n) {
+        while (_bits < n && (_p != _lim || refill())) {
             _buf = (_buf << 8) | *_p++;
             _bits += 8;
         }
+    }
+
+  public:
+    void init(io::SequentialReader& stream, std::optional<UInt64> limit, IProgress* progress, const UInt64& written) {
+        _stream = &stream;
+        _limit = limit;
+        _progress = progress;
+        _written = &written;
+        _p = _lim = _input;
+        _received = _buf = 0;
+        _bits = 0;
+        _failed = _eof = false;
+        _error = ErrorCode::Ok;
+    }
+
+    bool reportProgress() const {
+        if (!_progress)
+            return true;
+        UInt64 consumed = _received - (_lim - _p) - _bits / 8;
+        return _progress->onProgress(&consumed, _written);
+    }
+
+    UInt32 read(unsigned n) {
+        fillBits(n);
         if (_bits < n) {
             _failed = true;
             return 0;
@@ -209,18 +257,18 @@ class BzBitReader {
     }
 
     UInt32 peek(unsigned n) {
-        while (_bits < n && _p < _lim) {
-            _buf = (_buf << 8) | *_p++;
-            _bits += 8;
-        }
+        fillBits(n);
         if (_bits < n)
             return (UInt32)(_buf << (n - _bits));
         return (UInt32)(_buf >> (_bits - n));
     }
 
-    bool failed() const { return _failed; }
+    bool failed() const { return _failed || _error != ErrorCode::Ok; }
+    auto error(ErrorCode fallback = ErrorCode::Ok) const -> ErrorCode {
+        return _error == ErrorCode::Ok ? fallback : _error;
+    }
     void alignToByte() { consumeBits(_bits % 8); }
-    bool hasData() const { return _p < _lim || _bits >= 8; }
+    bool hasData() { return _bits >= 8 || _p != _lim || refill(); }
     void consumeBits(unsigned n) {
         if (_bits < n) {
             _failed = true;
@@ -238,7 +286,7 @@ class BzBitReader {
 // ================================================================
 class BZip2Decoder : public ICoder {
     BzBitReader _br;
-    std::vector<Byte> _input;
+    UInt64 _written = 0;
 
     UInt32 _blockSizeMax;
     Byte _level;
@@ -271,32 +319,26 @@ class BZip2Decoder : public ICoder {
         return {};
     }
 
-    auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64>,
-              std::optional<UInt64>, IProgress*) -> VoidResult override {
-        _input.clear();
-        Byte inBuf[65536];
-        for (;;) {
-            auto r = inStream.read(inBuf, sizeof(inBuf));
-            if (!r)
-                return r.error();
-            SizeT n = r.value();
-            if (n == 0)
-                break;
-            _input.insert(_input.end(), inBuf, inBuf + n);
-        }
-        _br.init(_input.data(), _input.size());
+    auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64> inSize,
+              std::optional<UInt64>, IProgress* progress) -> VoidResult override {
+        _written = 0;
+        _br.init(inStream, inSize, progress, _written);
         do {
             _streamEof = false;
             _combinedCrc = 0;
             if (!readStreamHeader())
-                return ErrorCode::DataError;
-            while (!_streamEof)
-                if (!decodeBlock(outStream))
-                    return ErrorCode::DataError;
+                return _br.error(ErrorCode::DataError);
+            while (!_streamEof) {
+                auto result = decodeBlock(outStream);
+                if (!result)
+                    return _br.error(result.error());
+            }
             if (_br.failed())
-                return ErrorCode::UnexpectedEnd;
+                return _br.error(ErrorCode::UnexpectedEnd);
             _br.alignToByte();
         } while (_br.hasData());
+        if (_br.error() != ErrorCode::Ok)
+            return _br.error();
         return {};
     }
 
@@ -353,20 +395,18 @@ class BZip2Decoder : public ICoder {
         return false;
     }
 
-    bool decodeBlock(io::SequentialWriter& outStream) {
+    auto decodeBlock(io::SequentialWriter& outStream) -> VoidResult {
         UInt32 storedCrc = 0;
         bool randomised = false;
         UInt32 origPtr = 0;
 
         if (!readBlockHeader(storedCrc, randomised, origPtr)) {
             if (_streamEof)
-                return true;
-            return false;
+                return {};
+            return ErrorCode::DataError;
         }
-        if (randomised)
-            return false;
-        if (origPtr >= _blockSizeMax)
-            return false;
+        if (randomised || origPtr >= _blockSizeMax)
+            return ErrorCode::DataError;
         // Read bitmap of used symbols
         UInt32 inUse16 = _br.read(16);
         std::memset(_inUse, 0, sizeof(_inUse));
@@ -390,16 +430,16 @@ class BZip2Decoder : public ICoder {
             }
         }
         if (_numInUse == 0)
-            return false;
+            return ErrorCode::DataError;
 
         // Read Huffman tables and selectors
         _numTables = _br.read(kNumTablesBits);
         if (_numTables < kNumTablesMin || _numTables > kNumTablesMax)
-            return false;
+            return ErrorCode::DataError;
 
         _numSelectors = _br.read(kNumSelectorsBits);
         if (_numSelectors == 0 || _numSelectors > kNumSelectorsMax)
-            return false;
+            return ErrorCode::DataError;
 
         // Read selectors (MTF-encoded)
         {
@@ -408,7 +448,7 @@ class BZip2Decoder : public ICoder {
                 unsigned j;
                 for (j = 0; _br.read(1); j++) {
                     if (j >= _numTables)
-                        return false;
+                        return ErrorCode::DataError;
                 }
                 UInt32 tmp = (mtf >> (4 * j)) & 0xF;
                 UInt32 mask = (1u << (4 * (j + 1))) - 1;
@@ -426,7 +466,7 @@ class BZip2Decoder : public ICoder {
             for (unsigned i = 0; i < alphaSize; i++) {
                 for (;;) {
                     if (curLen < 1 || curLen > kMaxHuffmanLen)
-                        return false;
+                        return ErrorCode::DataError;
                     if (_br.read(1) == 0)
                         break;
                     curLen += 1 - 2 * _br.read(1);
@@ -434,7 +474,7 @@ class BZip2Decoder : public ICoder {
                 _lens[i] = (Byte)curLen;
             }
             if (!huffs[t].build(_lens, alphaSize))
-                return false;
+                return ErrorCode::DataError;
         }
         // Decode symbols (MTF + RLE)
         unsigned groupPos = 0;
@@ -466,14 +506,16 @@ class BZip2Decoder : public ICoder {
                 UInt32 val = _br.peek(kHuffBitsBz);
                 sym = huffs[huffIdx].decode(val, codeLen);
                 if (sym == 0xFFFFFFFFu)
-                    return false;
+                    return ErrorCode::DataError;
                 _br.consumeBits(codeLen);
+                if (_br.failed())
+                    return ErrorCode::UnexpectedEnd;
             }
             if (sym < 2) {
                 runCounter += (sym + 1u) << runPower;
                 runPower++;
                 if (_blockSizeMax - blockSize < runCounter)
-                    return false;
+                    return ErrorCode::DataError;
                 continue;
             }
 
@@ -489,7 +531,7 @@ class BZip2Decoder : public ICoder {
             sym -= 1;
             if (sym < _numInUse) {
                 if (blockSize >= _blockSizeMax)
-                    return false;
+                    return ErrorCode::DataError;
 
                 unsigned mtfIndex = sym;
                 unsigned b = seqToUnseq[mtfBuf[mtfIndex]];
@@ -508,7 +550,7 @@ class BZip2Decoder : public ICoder {
 
             if (sym == _numInUse)
                 break;
-            return false;
+            return ErrorCode::DataError;
         }
 
         // Flush final run
@@ -519,16 +561,13 @@ class BZip2Decoder : public ICoder {
             blockSize += runCounter;
         }
 
-        if (!inverseBWT(blockData, origPtr, blockSize, outStream, storedCrc))
-            return false;
-
-        return true;
+        return inverseBWT(blockData, origPtr, blockSize, outStream, storedCrc);
     }
 
-    bool inverseBWT(const std::vector<Byte>& data, UInt32 origPtr, UInt32 blockSize, io::SequentialWriter& outStream,
-                    UInt32 storedCrc) {
+    auto inverseBWT(const std::vector<Byte>& data, UInt32 origPtr, UInt32 blockSize, io::SequentialWriter& outStream,
+                    UInt32 storedCrc) -> VoidResult {
         if (!blockSize || origPtr >= blockSize)
-            return false;
+            return ErrorCode::DataError;
 
         // Build cumulative frequency table for inverse BWT
         UInt32 count[256] = {};
@@ -552,9 +591,17 @@ class BZip2Decoder : public ICoder {
 
         // Traverse the BWT chain with RLE1 expansion
         // (bzip2 encodes runs of 4+ identical bytes as 4 bytes + count byte)
-        Byte outBuf[4096];
+        Byte outBuf[65536];
         SizeT outPos = 0;
         UInt32 tPos = _tt[origPtr] >> 8;
+        auto flushOutput = [&]() -> VoidResult {
+            Z7_TRY(outStream.writeExact(outBuf, outPos));
+            _written += outPos;
+            outPos = 0;
+            if (!_br.reportProgress())
+                return ErrorCode::ProgressAbort;
+            return {};
+        };
 
         BZip2Crc crc;
         crc.init();
@@ -580,35 +627,24 @@ class BZip2Decoder : public ICoder {
                 for (unsigned j = 0; j < b; j++) {
                     outBuf[outPos++] = (Byte)prevByte;
                     crc.update((Byte)prevByte);
-                    if (outPos >= sizeof(outBuf)) {
-                        auto r = outStream.writeExact(outBuf, outPos);
-                        if (!r)
-                            return false;
-                        outPos = 0;
-                    }
+                    if (outPos == sizeof(outBuf))
+                        Z7_TRY(flushOutput());
                 }
                 reps = 0;
             }
 
-            if (outPos >= sizeof(outBuf)) {
-                auto r = outStream.writeExact(outBuf, outPos);
-                if (!r)
-                    return false;
-                outPos = 0;
-            }
+            if (outPos == sizeof(outBuf))
+                Z7_TRY(flushOutput());
         }
 
-        if (outPos > 0) {
-            auto r = outStream.writeExact(outBuf, outPos);
-            if (!r)
-                return false;
-        }
+        if (outPos)
+            Z7_TRY(flushOutput());
 
         if (_br.failed() || (!_nsis && crc.digest() != storedCrc))
-            return false;
+            return ErrorCode::DataError;
         _combinedCrc = ((_combinedCrc << 1) | (_combinedCrc >> 31)) ^ storedCrc;
 
-        return true;
+        return {};
     }
 };
 

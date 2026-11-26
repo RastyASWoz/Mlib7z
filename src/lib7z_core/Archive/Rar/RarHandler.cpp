@@ -1,6 +1,7 @@
 // Modern RAR archive reader: bounded headers, explicit codecs and integrity.
 #include "lib7z/core/CodecRegistry.h"
 #include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/SubStream.h"
 #include "lib7z/text/Utf.h"
 #include "lib7z/time/FileTime.h"
 
@@ -16,6 +17,7 @@
 namespace lib7z::archive {
 namespace {
 using codec::rar::Invalid;
+constexpr Byte kRarMarker[] = {'R', 'a', 'r', '!', 0x1A, 7};
 struct Cursor {
     const Byte* position;
     const Byte* end;
@@ -41,20 +43,25 @@ struct Cursor {
         return data;
     }
 };
+struct RarPart {
+    UInt64 offset, size;
+    std::optional<UInt32> packedCrc;
+};
 struct RarFile {
     ArchiveItem item;
-    UInt64 offset = 0, packed = 0;
+    UInt64 packed = 0;
     UInt32 method = 0, crc = 0;
     bool crcDefined = false, solid = false;
     unsigned dictionary = 22, version = 29;
     std::optional<rarCrypto::Key> key;
     bool mac = false;
     std::optional<std::array<Byte, 32>> blake;
-    std::vector<std::pair<UInt64, UInt64>> parts;
+    std::vector<RarPart> parts;
     bool more = false;
 };
 class RarReader : public ArchiveReader {
-    std::vector<Byte> _raw;
+    std::unique_ptr<io::RandomAccessReader> _stream;
+    UInt64 _size = 0, _start = 0;
     std::vector<RarFile> _files;
     std::vector<std::vector<Byte>> _decoded;
     std::string _password;
@@ -113,48 +120,91 @@ class RarReader : public ArchiveReader {
             throw Invalid{};
         return key;
     }
-    void append(RarFile file, bool before, bool after) {
-        file.more = after;
-        file.parts.emplace_back(file.offset, file.packed);
-        if (before) {
-            if (_files.empty() || !_files.back().more)
-                throw Invalid{};
-            auto& previous = _files.back();
-            if (previous.item.name != file.item.name || previous.item.size != file.item.size ||
-                previous.method != file.method || previous.item.isDir || file.item.isDir)
-                throw Invalid{};
-            if (previous.item.encrypted != file.item.encrypted)
-                throw Invalid{};
-            if (previous.key && file.key && (previous.key->aes != file.key->aes || previous.key->iv != file.key->iv))
-                throw Invalid{ErrorCode::Unsupported};
-            if (file.packed > UINT64_MAX - previous.packed)
-                throw Invalid{};
-            previous.parts.insert(previous.parts.end(), file.parts.begin(), file.parts.end());
-            previous.packed += file.packed;
-            previous.item.packedSize = previous.packed;
-            previous.crc = file.crc;
-            previous.crcDefined = file.crcDefined;
-            previous.item.crc = file.item.crc;
-            previous.blake = file.blake;
-            previous.mac = file.mac;
-            previous.more = after;
-        } else {
+    void append(RarFile file, RarPart part, bool before, bool after) {
+        if (!before) {
             if (!_files.empty() && _files.back().more)
                 throw Invalid{};
+            file.more = after;
+            file.parts.push_back(part);
             _files.push_back(std::move(file));
+            return;
         }
+        if (_files.empty() || !_files.back().more)
+            throw Invalid{};
+        auto& previous = _files.back();
+        if (previous.item.name != file.item.name || previous.item.size != file.item.size ||
+            previous.method != file.method || previous.item.isDir || file.item.isDir ||
+            previous.item.encrypted != file.item.encrypted || file.packed > UINT64_MAX - previous.packed)
+            throw Invalid{};
+        if (previous.key && file.key && (previous.key->aes != file.key->aes || previous.key->iv != file.key->iv))
+            throw Invalid{ErrorCode::Unsupported};
+        previous.parts.push_back(part);
+        previous.packed += file.packed;
+        previous.item.packedSize = previous.packed;
+        previous.crc = file.crc;
+        previous.crcDefined = file.crcDefined;
+        previous.item.crc = file.item.crc;
+        previous.blake = file.blake;
+        previous.mac = file.mac;
+        previous.more = after;
     }
-    SizeT nextVolume(SizeT position, bool version5) const {
-        while (position < _raw.size() && !_raw[position])
+    void readAt(UInt64 position, Byte* bytes, SizeT size) const {
+        if (size > _size - position)
+            throw Invalid{ErrorCode::UnexpectedEnd};
+        io::SubReader input(*_stream, position, size);
+        auto result = input.readExact(bytes, size);
+        if (!result)
+            throw Invalid{result.error()};
+    }
+    void readHeaderTail(UInt64 position, const Byte* prefix, SizeT prefixSize, SizeT size,
+                        std::vector<Byte>& header) const {
+        if (size > _size - position)
+            throw Invalid{ErrorCode::UnexpectedEnd};
+        header.resize(size);
+        std::copy_n(prefix, prefixSize, header.data());
+        readAt(position + prefixSize, header.data() + prefixSize, size - prefixSize);
+    }
+    UInt64 nextVolume(UInt64 position, bool version5) const {
+        Byte marker[8];
+        while (position < _size) {
+            readAt(position, marker, 1);
+            if (marker[0])
+                break;
             ++position;
-        if (position == _raw.size())
+        }
+        if (position == _size)
             throw Invalid{ErrorCode::VolumeMissing};
-        const Byte marker[] = {'R', 'a', 'r', '!', 0x1A, 7};
         SizeT size = version5 ? 8 : 7;
-        if (size > _raw.size() - position || std::memcmp(_raw.data() + position, marker, 6) ||
-            _raw[position + 6] != (version5 ? 1 : 0) || (version5 && _raw[position + 7]))
+        readAt(position + 1, marker + 1, size - 1);
+        if (std::memcmp(marker, kRarMarker, sizeof(kRarMarker)) || marker[6] != (version5 ? 1 : 0) ||
+            (version5 && marker[7]))
             throw Invalid{ErrorCode::UnexpectedEnd};
         return position + size;
+    }
+    void findMarker(const UInt64* maximum) {
+        Byte buffer[4096];
+        readAt(0, buffer, 8);
+        if (!std::memcmp(buffer, kRarMarker, sizeof(kRarMarker))) {
+            _rar5 = buffer[6] == 1 && buffer[7] == 0;
+            if (!_rar5 && buffer[6] != 0)
+                throw Invalid{ErrorCode::NoArchive};
+            return;
+        }
+        UInt64 limit = std::min<UInt64>(_size - 8, maximum ? *maximum : 1u << 20);
+        for (UInt64 position = 1; position <= limit;) {
+            SizeT count = (SizeT)std::min<UInt64>(sizeof(buffer) - 7, limit - position + 1);
+            readAt(position, buffer, count + 7);
+            for (SizeT i = 0; i < count; ++i) {
+                const Byte* p = buffer + i;
+                if (!std::memcmp(p, kRarMarker, sizeof(kRarMarker)) && (p[6] == 0 || (p[6] == 1 && p[7] == 0))) {
+                    _start = position + i;
+                    _rar5 = p[6] == 1;
+                    return;
+                }
+            }
+            position += count;
+        }
+        throw Invalid{ErrorCode::NoArchive};
     }
     static auto unixTime(UInt64 value) -> std::optional<FileTime> {
         if (value > UInt64(INT64_MAX) / time::kTicksPerSecond - time::kUnixEpochSeconds)
@@ -216,35 +266,40 @@ class RarReader : public ArchiveReader {
         return text::utf16ToUtf8(output.data(), output.size());
     }
     void parse3() {
-        SizeT position = 7;
+        UInt64 position = _start + 7;
         bool ended = false, main = false, encryptedHeaders = false;
         unsigned volume = 0;
-        while (position < _raw.size()) {
-            if (_raw.size() - position < 7)
-                throw Invalid{};
-            std::vector<Byte> clear;
-            const Byte* p = _raw.data() + position;
-            SizeT physicalEnd = position;
+        std::vector<Byte> header, encrypted;
+        while (position < _size) {
+            UInt64 physicalEnd;
             if (encryptedHeaders) {
-                if (_raw.size() - position < 24)
-                    throw Invalid{};
-                auto key = key3(p);
+                Byte prefix[24];
+                readAt(position, prefix, sizeof(prefix));
+                auto key = key3(prefix);
                 position += 8;
-                clear = rarCrypto::decrypt(_raw.data() + position, 16, key, key.iv.data());
-                UInt16 headerSize = GetUi16(clear.data() + 5);
-                SizeT padded = (SizeT(headerSize) + 15) & ~SizeT(15);
-                if (headerSize < 7 || padded > _raw.size() - position)
+                header = rarCrypto::decrypt(prefix + 8, 16, key, key.iv.data());
+                UInt16 size = GetUi16(header.data() + 5);
+                if (size < 7)
                     throw Invalid{};
-                clear = rarCrypto::decrypt(_raw.data() + position, padded, key, key.iv.data());
-                p = clear.data();
+                SizeT padded = (SizeT(size) + 15) & ~SizeT(15);
+                if (padded > 16) {
+                    readHeaderTail(position, prefix + 8, 16, padded, encrypted);
+                    header = rarCrypto::decrypt(encrypted.data(), padded, key, key.iv.data());
+                }
                 physicalEnd = position + padded;
+            } else {
+                Byte prefix[7];
+                readAt(position, prefix, sizeof(prefix));
+                UInt16 size = GetUi16(prefix + 5);
+                if (size < sizeof(prefix))
+                    throw Invalid{};
+                readHeaderTail(position, prefix, sizeof(prefix), size, header);
+                physicalEnd = position + size;
             }
+            const Byte* p = header.data();
             UInt16 flags = GetUi16(p + 3), size = GetUi16(p + 5);
             Byte type = p[2];
-            if (!encryptedHeaders)
-                physicalEnd = position + size;
-            if (size < 7 || size > (encryptedHeaders ? clear.size() : _raw.size() - position) ||
-                (UInt16)CrcCalc(p + 2, size - 2) != GetUi16(p))
+            if ((UInt16)CrcCalc(p + 2, size - 2) != GetUi16(p))
                 throw Invalid{};
             UInt64 packed = 0;
             if (flags & 0x8000) {
@@ -263,7 +318,6 @@ class RarReader : public ArchiveReader {
                 if (!main || size < 32)
                     throw Invalid{};
                 RarFile file;
-                file.offset = physicalEnd;
                 file.packed = GetUi32(p + 7);
                 file.item.size = GetUi32(p + 11);
                 file.item.hostOS = p[15];
@@ -308,17 +362,16 @@ class RarReader : public ArchiveReader {
                 file.item.packedSize = file.packed;
                 packed = file.packed;
                 std::replace(file.item.name.begin(), file.item.name.end(), static_cast<char>(92), '/');
-                if (file.offset > _raw.size() || file.packed > _raw.size() - file.offset)
+                if (file.packed > _size - physicalEnd)
                     throw Invalid{ErrorCode::UnexpectedEnd};
-                if ((flags & 2) && CrcCalc(_raw.data() + (SizeT)file.offset, (SizeT)file.packed) != file.crc)
-                    throw Invalid{};
-                append(std::move(file), (flags & 1) != 0, (flags & 2) != 0);
+                auto packedCrc = (flags & 2) ? std::optional<UInt32>(file.crc) : std::nullopt;
+                append(std::move(file), {physicalEnd, packed, packedCrc}, (flags & 1) != 0, (flags & 2) != 0);
             } else if (type == 0x7B) {
                 SizeT index = 7;
                 if (flags & 2)
                     index += 4;
                 if (flags & 8) {
-                    if (size - index < 2 || GetUi16(p + index) != volume)
+                    if (size < index + 2 || GetUi16(p + index) != volume)
                         throw Invalid{};
                 }
                 if (flags & 1) {
@@ -334,51 +387,54 @@ class RarReader : public ArchiveReader {
                 position = physicalEnd;
                 break;
             }
-            if (physicalEnd > _raw.size() || packed > _raw.size() - physicalEnd)
+            if (packed > _size - physicalEnd)
                 throw Invalid{};
-            position = physicalEnd + (SizeT)packed;
+            position = physicalEnd + packed;
         }
         if (!main || !ended)
             throw Invalid{};
     }
     void parse5() {
-        SizeT position = 8;
+        UInt64 position = _start + 8;
         bool main = false, ended = false;
         unsigned volume = 0;
         std::optional<rarCrypto::Key> headerKey;
-        while (position < _raw.size()) {
-            if (_raw.size() - position < 5)
+        std::vector<Byte> clear, encrypted;
+        auto headerSize = [](const Byte* prefix) {
+            // RAR5 encodes the header size in at most three bytes.
+            Cursor field{prefix + 4, prefix + 7};
+            UInt64 body = field.var();
+            if (body < 2)
                 throw Invalid{};
-            const Byte* p = _raw.data() + position;
-            std::vector<Byte> clear;
-            SizeT physicalEnd;
+            return (SizeT)(field.position - prefix) + (SizeT)body;
+        };
+        while (position < _size) {
+            UInt64 physicalEnd;
+            SizeT total;
             if (headerKey) {
-                if (_raw.size() - position < 32)
-                    throw Invalid{};
-                const Byte* iv = p;
+                Byte prefix[32];
+                readAt(position, prefix, sizeof(prefix));
                 position += 16;
-                clear = rarCrypto::decrypt(_raw.data() + position, 16, *headerKey, iv);
-                Cursor first{clear.data() + 4, clear.data() + clear.size()};
-                UInt64 bodySize = first.var();
-                UInt64 total = 4 + (first.position - clear.data() - 4) + bodySize;
-                if (total < 7 || total > _raw.size() - position || total > SIZE_MAX - 15)
-                    throw Invalid{};
-                SizeT padded = ((SizeT)total + 15) & ~SizeT(15);
-                if (padded > _raw.size() - position)
-                    throw Invalid{};
-                clear = rarCrypto::decrypt(_raw.data() + position, padded, *headerKey, iv);
-                p = clear.data();
+                clear = rarCrypto::decrypt(prefix + 16, 16, *headerKey, prefix);
+                total = headerSize(clear.data());
+                SizeT padded = (total + 15) & ~SizeT(15);
+                if (padded > 16) {
+                    readHeaderTail(position, prefix + 16, 16, padded, encrypted);
+                    clear = rarCrypto::decrypt(encrypted.data(), padded, *headerKey, prefix);
+                }
                 physicalEnd = position + padded;
-            } else
-                physicalEnd = 0;
-            Cursor sizeField{p + 4, headerKey ? p + clear.size() : _raw.data() + _raw.size()};
-            UInt64 size = sizeField.var();
-            if (size > (UInt64)(sizeField.end - sizeField.position))
-                throw Invalid{};
-            const Byte* end = sizeField.position + (SizeT)size;
-            if (!headerKey)
-                physicalEnd = (SizeT)(end - _raw.data());
-            if (CrcCalc(p + 4, (SizeT)(end - p - 4)) != GetUi32(p))
+            } else {
+                Byte prefix[7];
+                readAt(position, prefix, sizeof(prefix));
+                total = headerSize(prefix);
+                readHeaderTail(position, prefix, sizeof(prefix), total, clear);
+                physicalEnd = position + total;
+            }
+            const Byte* p = clear.data();
+            const Byte* end = p + total;
+            Cursor sizeField{p + 4, end};
+            sizeField.var();
+            if (CrcCalc(p + 4, total - 4) != GetUi32(p))
                 throw Invalid{};
             Cursor header{sizeField.position, end};
             UInt64 type = header.var(), flags = header.var(), extra = 0, packed = 0;
@@ -386,7 +442,7 @@ class RarReader : public ArchiveReader {
                 extra = header.var();
             if (flags & 2)
                 packed = header.var();
-            if (extra > (UInt64)(end - header.position) || packed > _raw.size() - physicalEnd)
+            if (extra > (UInt64)(end - header.position) || packed > _size - physicalEnd)
                 throw Invalid{};
             if (type == 1) {
                 if (main)
@@ -402,9 +458,7 @@ class RarReader : public ArchiveReader {
                 const Byte* extraStart = end - (SizeT)extra;
                 header.end = extraStart;
                 RarFile file;
-                file.offset = physicalEnd;
-                file.packed = packed;
-                file.item.packedSize = packed;
+                file.packed = file.item.packedSize = packed;
                 UInt64 fileFlags = header.var();
                 file.item.isDir = (fileFlags & 1) != 0;
                 file.item.size = header.var();
@@ -482,8 +536,8 @@ class RarReader : public ArchiveReader {
                 }
                 if (file.version || file.method > 5 || file.dictionary > 30)
                     throw Invalid{ErrorCode::Unsupported};
-                std::replace(file.item.name.begin(), file.item.name.end(), static_cast<char>(92), '/');
-                append(std::move(file), (flags & 8) != 0, (flags & 16) != 0);
+                std::replace(file.item.name.begin(), file.item.name.end(), '\\', '/');
+                append(std::move(file), {physicalEnd, packed, std::nullopt}, (flags & 8) != 0, (flags & 16) != 0);
             } else if (type == 4) {
                 bool mac = false;
                 headerKey = key5(header, false, mac);
@@ -500,7 +554,7 @@ class RarReader : public ArchiveReader {
                 ended = true;
                 break;
             }
-            position = physicalEnd + (SizeT)packed;
+            position = physicalEnd + packed;
         }
         if (!main || !ended)
             throw Invalid{};
@@ -515,32 +569,33 @@ class RarReader : public ArchiveReader {
             const auto& file = _files[index];
             if (file.item.isDir)
                 continue;
-            if (file.offset > _raw.size() || file.packed > _raw.size() - file.offset || file.item.size > SIZE_MAX)
+            if (file.packed > SIZE_MAX || file.item.size > SIZE_MAX)
                 return ErrorCode::DataError;
-            const Byte* bytes = _raw.data() + (SizeT)file.offset;
-            auto& data = _decoded[index];
-            std::vector<Byte> decrypted, assembled;
-            if (file.parts.size() > 1) {
-                for (const auto& part : file.parts) {
-                    if (part.first > _raw.size() || part.second > _raw.size() - part.first)
-                        return ErrorCode::DataError;
-                    assembled.insert(assembled.end(), _raw.begin() + (SizeT)part.first,
-                                     _raw.begin() + (SizeT)(part.first + part.second));
+            std::vector<Byte> packed((SizeT)file.packed);
+            SizeT position = 0;
+            for (const auto& part : file.parts) {
+                SizeT size = (SizeT)part.size;
+                Byte* bytes = size ? packed.data() + position : nullptr;
+                if (size) {
+                    io::SubReader input(*_stream, part.offset, part.size);
+                    Z7_TRY(input.readExact(bytes, size));
                 }
-                bytes = assembled.data();
+                if (part.packedCrc && CrcCalc(bytes, size) != *part.packedCrc)
+                    return ErrorCode::CRCError;
+                position += size;
             }
             if (file.key) {
                 try {
-                    decrypted = rarCrypto::decrypt(bytes, (SizeT)file.packed, *file.key, file.key->iv.data());
+                    packed = rarCrypto::decrypt(packed.data(), packed.size(), *file.key, file.key->iv.data());
                 } catch (const Invalid& error) { return error.error; }
-                bytes = decrypted.data();
             }
-            if (!file.item.size && !file.packed) {
-            } else if (!file.method) {
+            auto& data = _decoded[index];
+            if (!file.method) {
                 if (file.packed < file.item.size || file.packed - file.item.size > (file.key ? 15u : 0u))
                     return ErrorCode::DataError;
-                data.assign(bytes, bytes + (SizeT)file.item.size);
-            } else {
+                packed.resize((SizeT)file.item.size);
+                data = std::move(packed);
+            } else if (file.item.size || file.packed) {
                 if (!file.solid || !decoder)
                     decoder = core::CodecRegistry::instance().createDecoder(_rar5 ? 0x40302 : 0x40301);
                 if (!decoder)
@@ -550,7 +605,7 @@ class RarReader : public ArchiveReader {
                 codec::CoderProperty property{codec::CoderPropID::KeepHistory, file.solid};
                 Z7_TRY(decoder->setProperties(&property, 1));
                 Z7_TRY(decoder->setFinishMode(file.key ? 0 : 1));
-                io::MemoryReader input(bytes, (SizeT)file.packed);
+                io::MemoryReader input(packed.data(), packed.size());
                 io::MemoryWriter output;
                 Z7_TRY(decoder->code(input, output, file.packed, file.item.size, nullptr));
                 data = output.takeBuffer();
@@ -593,7 +648,7 @@ class RarReader : public ArchiveReader {
                 _keys.clear();
                 _ready = false;
                 _decoded.clear();
-                if (!_raw.empty()) {
+                if (_stream) {
                     _opened = false;
                     _files.clear();
                     try {
@@ -620,29 +675,14 @@ class RarReader : public ArchiveReader {
             return size.error();
         if (size.value() < 8)
             return ErrorCode::NoArchive;
-        if (size.value() > SIZE_MAX)
-            return ErrorCode::OutOfMemory;
-        _raw.resize((SizeT)size.value());
-        auto result = stream->readAt(0, _raw.data(), _raw.size());
-        if (!result || result.value() != _raw.size())
-            return ErrorCode::UnexpectedEnd;
-        const Byte signature[] = {'R', 'a', 'r', '!', 0x1A, 7};
-        if (std::memcmp(_raw.data(), signature, 6)) {
-            SizeT limit = (SizeT)std::min<UInt64>(_raw.size() - 8, maximum ? *maximum : (1u << 20));
-            SizeT found = 0;
-            for (SizeT position = 1; position <= limit; ++position)
-                if (!std::memcmp(_raw.data() + position, signature, 6) &&
-                    (_raw[position + 6] == 0 || (_raw[position + 6] == 1 && _raw[position + 7] == 0))) {
-                    found = position;
-                    break;
-                }
-            if (!found)
-                return ErrorCode::NoArchive;
-            _raw.erase(_raw.begin(), _raw.begin() + found);
+        _size = size.value();
+        _stream = std::move(stream);
+        try {
+            findMarker(maximum);
+        } catch (const Invalid& error) {
+            close();
+            return error.error;
         }
-        _rar5 = _raw[6] == 1 && _raw[7] == 0;
-        if (!_rar5 && _raw[6] != 0)
-            return ErrorCode::NoArchive;
         try {
             if (_rar5)
                 parse5();
@@ -653,12 +693,11 @@ class RarReader : public ArchiveReader {
         return {};
     }
     auto close() -> void override {
-        _raw.clear();
+        _stream.reset();
+        _start = _size = 0;
         _files.clear();
         _decoded.clear();
-        _ready = false;
-        _rar5 = false;
-        _opened = false;
+        _ready = _rar5 = _opened = false;
         _keys.clear();
     }
     auto numItems() const -> UInt32 override { return _opened ? (UInt32)_files.size() : 0; }

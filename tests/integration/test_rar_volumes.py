@@ -81,8 +81,14 @@ class RarVolumes(unittest.TestCase):
                     target=folder/"archive.part2.rar"
                     if kind=="family":target.write_bytes((FIXTURES/f"rar{9-version}-stored"/"archive.part2.rar").read_bytes())
                     else:
-                        data=bytearray(target.read_bytes());file=next(record for record in records(data) if record["kind"]==(2 if version==5 else 0x74) and record["packed"])
+                        data=bytearray(target.read_bytes())
+                        file=next(record for record in records(data)
+                                  if record["kind"]==(2 if version==5 else 0x74) and record["packed"]
+                                  and (version==5 or record["flags"]&2))
                         data[file["end"]]^=0xA5;target.write_bytes(data)
+                        if version==4:
+                            result=run(NEW,"l",folder/entry["first"],timeout=10)
+                            self.assertEqual(result.returncode,0,diagnostics(result))
                     self.assertIn(run(NEW,"t",folder/entry["first"],timeout=10).returncode,(1,2))
 
 

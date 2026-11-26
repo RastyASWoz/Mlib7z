@@ -5,6 +5,7 @@
 
 #include "lib7z/core/CodecRegistry.h"
 #include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/SubStream.h"
 #include "lib7z/text/Utf.h"
 #include "lib7z/time/FileTime.h"
 
@@ -47,15 +48,26 @@ static void zipCryptoInitKeys(const std::string& password, UInt32& key0, UInt32&
     for (Byte c : password)
         zipCryptoUpdate(key0, key1, key2, c);
 }
-static void zipCryptoTransform(Byte* data, SizeT size, const std::string& password) {
-    UInt32 key0, key1, key2;
-    zipCryptoInitKeys(password, key0, key1, key2);
-    for (SizeT i = 0; i < size; ++i) {
-        Byte c = data[i];
-        data[i] = (Byte)(c ^ zipCryptoDecryptByte(key2));
-        zipCryptoUpdate(key0, key1, key2, data[i]); // update with plaintext (decrypted byte)
+class ZipCryptoReader : public io::SequentialReader {
+    io::SequentialReader& _input;
+    UInt32 _key0, _key1, _key2;
+
+  public:
+    ZipCryptoReader(io::SequentialReader& input, const std::string& password) : _input(input) {
+        zipCryptoInitKeys(password, _key0, _key1, _key2);
     }
-}
+
+    auto read(Byte* data, SizeT size) -> Result<SizeT> override {
+        auto result = _input.read(data, size);
+        if (!result)
+            return result.error();
+        for (SizeT i = 0; i < result.value(); ++i) {
+            data[i] ^= zipCryptoDecryptByte(_key2);
+            zipCryptoUpdate(_key0, _key1, _key2, data[i]);
+        }
+        return result;
+    }
+};
 
 // WinZip AES (method 99) helpers
 static constexpr unsigned kWzAesPwdVerifSize = 2;
@@ -254,6 +266,8 @@ class ZipReader : public ArchiveReader {
                     return ErrorCode::DataError;
                 UInt16 nameLen = GetUi16(lfh + 26), extraLen = GetUi16(lfh + 28);
                 UInt64 dataStart = e.localOffset + 30 + nameLen + extraLen;
+                if (dataStart > _fileSize || e.packedSize > _fileSize - dataStart)
+                    return ErrorCode::DataError;
 
                 bool encrypted = (e.flags & 1) != 0;
                 if (encrypted && _password.empty())
@@ -320,34 +334,25 @@ class ZipReader : public ArchiveReader {
                     continue;
                 }
 
-                // Traditional PKWARE encryption
-                if (encrypted && e.packedSize < 12)
-                    return ErrorCode::DataError;
-                UInt64 skipEncHeader = encrypted ? 12 : 0;
-                UInt64 compressedSize = e.packedSize - skipEncHeader;
-                UInt64 dataOffset = dataStart + skipEncHeader;
-                std::vector<Byte> encryptedData;
-
+                io::SubReader segment(*_stream, dataStart, e.packedSize);
+                io::SequentialReader* input = &segment;
+                UInt64 compressedSize = e.packedSize;
+                std::optional<ZipCryptoReader> crypto;
                 if (encrypted) {
-                    encryptedData.resize((SizeT)e.packedSize);
-                    auto er = _stream->readAt(dataStart, encryptedData.data(), (SizeT)e.packedSize);
-                    if (!er || er.value() < e.packedSize)
+                    Byte header[12];
+                    if (compressedSize < sizeof(header))
                         return ErrorCode::DataError;
-                    zipCryptoTransform(encryptedData.data(), encryptedData.size(), _password);
-                    if (encryptedData.size() < 12)
-                        return ErrorCode::DataError;
+                    crypto.emplace(segment, _password);
+                    Z7_TRY(crypto->readExact(header, sizeof(header)));
                     Byte check = (e.flags & 8) ? lfh[11] : (Byte)(e.crc32 >> 24);
-                    if (encryptedData[11] != check)
+                    if (header[11] != check)
                         return ErrorCode::WrongPassword;
-                    dataOffset = 0;
-                    compressedSize = encryptedData.size() - 12;
+                    input = &*crypto;
+                    compressedSize -= sizeof(header);
                 }
 
                 if (e.method == 0) {
-                    if (encrypted)
-                        Z7_TRY(checked.writeExact(encryptedData.data() + 12, compressedSize));
-                    else
-                        Z7_TRY(copyData(dataOffset, compressedSize, checked));
+                    Z7_TRY(copyData(*input, compressedSize, checked));
                 } else if (e.method == 1 || e.method == 6 || e.method == 8 || e.method == 9 || e.method == 12 ||
                            e.method == 14) {
                     UInt32 decoderId = (e.method == 1)    ? 0x40102 // Shrink
@@ -359,9 +364,7 @@ class ZipReader : public ArchiveReader {
                     auto decoder = core::CodecRegistry::instance().createDecoder(decoderId);
                     if (!decoder)
                         return ErrorCode::NotImplemented;
-                    Z7_TRY(decompressSegment(*decoder, e.method, encrypted ? (encryptedData.data() + 12) : nullptr,
-                                             encrypted ? compressedSize : 0, dataOffset, compressedSize, e.unpackSize,
-                                             testMode, &checked, encrypted, cb));
+                    Z7_TRY(decompressSegment(*decoder, e.method, *input, compressedSize, e.unpackSize, checked, cb));
                 } else {
                     return ErrorCode::NotImplemented;
                 }
@@ -502,47 +505,36 @@ class ZipReader : public ArchiveReader {
         return _entries.size() == totalEntries;
     }
 
-    auto copyData(UInt64 offset, UInt64 size, io::SequentialWriter& out) -> VoidResult {
+    auto copyData(io::SequentialReader& input, UInt64 size, io::SequentialWriter& out) -> VoidResult {
         Byte buf[65536];
         UInt64 remaining = size;
         while (remaining > 0) {
             SizeT chunk = (SizeT)std::min(remaining, UInt64(sizeof(buf)));
-            auto r = _stream->readAt(offset, buf, chunk);
-            if (!r || r.value() < chunk)
-                return ErrorCode::DataError;
+            Z7_TRY(input.readExact(buf, chunk));
             Z7_TRY(out.writeExact(buf, chunk));
-            offset += chunk;
             remaining -= chunk;
         }
         return {};
     }
 
-    auto decompressSegment(codec::ICoder& decoder, UInt16 method, const Byte* encryptedData, SizeT encryptedSize,
-                           UInt64 dataOffset, UInt64 dataSize, UInt64 unpackSize, Int32, io::SequentialWriter* out,
-                           bool, codec::IProgress* progress) -> VoidResult {
-        std::vector<Byte> compressed;
-        if (encryptedData) {
-            compressed.assign(encryptedData, encryptedData + encryptedSize);
-        } else {
-            compressed.resize((size_t)dataSize);
-            auto r = _stream->readAt(dataOffset, compressed.data(), (SizeT)dataSize);
-            if (!r || r.value() < dataSize)
-                return ErrorCode::DataError;
-        }
-        if (!out)
-            return {};
+    auto decompressSegment(codec::ICoder& decoder, UInt16 method, io::SequentialReader& input, UInt64 dataSize,
+                           UInt64 unpackSize, io::SequentialWriter& out, codec::IProgress* progress) -> VoidResult {
         // ZIP's LZMA method prepends version and a length-delimited properties block.
         if (method == 14) {
-            if (compressed.size() < 4)
+            Byte header[4];
+            if (dataSize < sizeof(header))
                 return ErrorCode::DataError;
-            UInt16 properties = GetUi16(compressed.data() + 2);
-            if (properties > compressed.size() - 4)
+            Z7_TRY(input.readExact(header, sizeof(header)));
+            dataSize -= sizeof(header);
+            UInt16 properties = GetUi16(header + 2);
+            if (properties > dataSize)
                 return ErrorCode::DataError;
-            Z7_TRY(decoder.setDecoderProperties(compressed.data() + 4, properties));
-            compressed.erase(compressed.begin(), compressed.begin() + 4 + properties);
+            std::vector<Byte> values(properties);
+            Z7_TRY(input.readExact(values.data(), values.size()));
+            Z7_TRY(decoder.setDecoderProperties(values.data(), values.size()));
+            dataSize -= properties;
         }
-        lib7z::io::MemoryReader memIn(compressed.data(), compressed.size());
-        return decoder.code(memIn, *out, compressed.size(), unpackSize, progress);
+        return decoder.code(input, out, dataSize, unpackSize, progress);
     }
 };
 

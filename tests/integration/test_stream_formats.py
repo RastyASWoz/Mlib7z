@@ -3,6 +3,7 @@
 import bz2
 import gzip
 import lzma
+import random
 import struct
 import unittest
 import zlib
@@ -22,11 +23,16 @@ class StreamFormats(unittest.TestCase):
         return [p.read_bytes() for p in out.rglob("*") if p.is_file()]
 
     def test_concatenated_members(self):
-        payloads = (b"", b"first" * 20000, self.payload, b"last\x00")
+        payloads = (b"", b"first" * 20000, random.Random(0).randbytes(300000), self.payload, b"last\x00")
         for suffix, encode in (("gz", gzip.compress), ("bz2", bz2.compress), ("xz", lzma.compress)):
             with self.subTest(format=suffix):
                 archive = self.root / f"members.{suffix}"
-                archive.write_bytes(b"".join(encode(data) for data in payloads))
+                members = [encode(data) for data in payloads]
+                if suffix == "xz":
+                    members[0] += b"\x00" * 4
+                if suffix in ("gz", "xz"):
+                    members[-1] += b"\x00" * 4
+                archive.write_bytes(b"".join(members))
                 self.assertEqual(self.decoded(archive, self.root / suffix), [b"".join(payloads)])
                 self.successful(NEW, "t", archive)
                 data = bytearray(archive.read_bytes())
@@ -38,7 +44,7 @@ class StreamFormats(unittest.TestCase):
         compressor = zlib.compressobj(wbits=-15)
         compressed = compressor.compress(self.payload) + compressor.flush()
         header = b"\x1f\x8b\x08\x1e" + b"\x00" * 6
-        header += struct.pack("<H", 5000) + b"e" * 5000 + b"payload.bin\x00" + b"c" * 8000 + b"\x00"
+        header += struct.pack("<H", 5000) + b"e" * 5000 + b"payload.bin\x00" + b"c" * 70000 + b"\x00"
         header += struct.pack("<H", zlib.crc32(header) & 65535)
         archive = self.root / "optional.gz"
         archive.write_bytes(header + compressed + struct.pack("<II", zlib.crc32(self.payload), len(self.payload)))

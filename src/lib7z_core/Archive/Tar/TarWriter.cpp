@@ -93,7 +93,7 @@ static void fillHeader(Byte h[512], const char* name, UInt64 size, Byte typeFlag
     h[148 + 6] = 0;
 }
 
-static void writeGnuLongName(io::SequentialWriter* out, const char* name, Byte type) {
+static auto writeGnuLongName(io::SequentialWriter* out, const char* name, Byte type) -> VoidResult {
     SizeT nl = std::strlen(name);
     Byte hdr[512];
     std::memset(hdr, 0, 512);
@@ -113,21 +113,26 @@ static void writeGnuLongName(io::SequentialWriter* out, const char* name, Byte t
         sum += (i >= 148 && i < 156) ? ' ' : hdr[i];
     oct((char*)hdr + 148, 7, sum);
     hdr[148 + 6] = 0;
-    out->writeExact(hdr, 512);
+    Z7_TRY(out->writeExact(hdr, 512));
 
     // Write the long name as data (padded to 512)
-    out->writeExact((const Byte*)name, nl);
+    Z7_TRY(out->writeExact((const Byte*)name, nl));
     SizeT pad = 512 - (nl & 511);
     if (pad < 512) {
         Byte zero[512] = {};
-        out->writeExact(zero, pad);
+        Z7_TRY(out->writeExact(zero, pad));
     }
+    return {};
 }
 
 class TarWriter : public ArchiveWriter {
   public:
     auto updateItems(std::unique_ptr<io::SequentialWriter> out, UInt32 numItems, IArchiveUpdateCallback* cb)
         -> VoidResult override {
+        if (!out || !cb)
+            return ErrorCode::InvalidArg;
+        constexpr SizeT kBufferSize = 1 << 20;
+        std::unique_ptr<Byte[]> buffer;
         Byte hdr[512], zero[512] = {};
         for (UInt32 i = 0; i < numItems; i++) {
             Int32 nd = 1, np = 1;
@@ -156,23 +161,39 @@ class TarWriter : public ArchiveWriter {
                 }
             }
 
-            // Read input data
-            std::vector<Byte> data;
-            bool isDir = false;
+            const bool isDir = !in;
+            UInt64 size = 0;
+            bool sizeKnown = isDir;
+            // Unknown-length streams retain fixed blocks: growing the block list
+            // never reallocates or copies the payload already read.
+            std::vector<std::unique_ptr<Byte[]>> blocks;
             if (in) {
-                Byte b[65536];
-                for (;;) {
-                    auto r = in->read(b, sizeof(b));
-                    if (!r)
-                        return r.error();
-                    SizeT n = r.value();
-                    if (n == 0)
-                        break;
-                    data.insert(data.end(), b, b + n);
+                auto result = cb->getArchiveSize(i, &size);
+                sizeKnown = result.has_value();
+                if (!result && result.error() != ErrorCode::NotImplemented)
+                    return result.error();
+                if (!sizeKnown) {
+                    size = 0;
+                    bool eof = false;
+                    while (!eof) {
+                        auto block = std::unique_ptr<Byte[]>(new Byte[kBufferSize]);
+                        SizeT used = 0;
+                        while (used < kBufferSize) {
+                            auto r = in->read(block.get() + used, kBufferSize - used);
+                            if (!r)
+                                return r.error();
+                            if (r.value() == 0) {
+                                eof = true;
+                                break;
+                            }
+                            used += r.value();
+                        }
+                        if (used != 0) {
+                            size += used;
+                            blocks.push_back(std::move(block));
+                        }
+                    }
                 }
-            } else {
-                // No input stream — could be a directory entry
-                isDir = true;
             }
 
             // Determine typeflag
@@ -192,18 +213,43 @@ class TarWriter : public ArchiveWriter {
             }
 
             if (needsLongName) {
-                writeGnuLongName(out.get(), name.c_str(), 'L');
+                Z7_TRY(writeGnuLongName(out.get(), name.c_str(), 'L'));
             }
 
-            fillHeader(hdr, name.c_str(), data.size(), typeFlag, hasMtime ? &mtime : nullptr);
+            fillHeader(hdr, name.c_str(), size, typeFlag, hasMtime ? &mtime : nullptr);
             Z7_TRY(out->writeExact(hdr, 512));
 
-            if (!data.empty()) {
-                Z7_TRY(out->writeExact(data.data(), data.size()));
-                SizeT pad = 512 - (data.size() & 511);
-                if (pad < 512)
-                    Z7_TRY(out->writeExact(zero, pad));
+            UInt64 remaining = size;
+            if (in && sizeKnown) {
+                if (remaining != 0 && !buffer)
+                    buffer.reset(new Byte[kBufferSize]);
+                while (remaining != 0) {
+                    const auto toRead = static_cast<SizeT>(std::min<UInt64>(remaining, kBufferSize));
+                    auto r = in->read(buffer.get(), toRead);
+                    if (!r)
+                        return r.error();
+                    if (r.value() == 0)
+                        return ErrorCode::UnexpectedEnd;
+                    Z7_TRY(out->writeExact(buffer.get(), r.value()));
+                    remaining -= r.value();
+                }
+                // A changed input length must not silently produce a truncated archive.
+                Byte extra;
+                auto r = in->read(&extra, 1);
+                if (!r)
+                    return r.error();
+                if (r.value() != 0)
+                    return ErrorCode::DataError;
+            } else {
+                for (const auto& block : blocks) {
+                    const auto count = static_cast<SizeT>(std::min<UInt64>(remaining, kBufferSize));
+                    Z7_TRY(out->writeExact(block.get(), count));
+                    remaining -= count;
+                }
             }
+            const SizeT pad = static_cast<SizeT>((512 - (size & 511)) & 511);
+            if (pad != 0)
+                Z7_TRY(out->writeExact(zero, pad));
 
             if (cb)
                 Z7_TRY(cb->setOperationResult(0));

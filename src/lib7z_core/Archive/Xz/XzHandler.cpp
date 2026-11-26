@@ -2,7 +2,7 @@
 // Replaces: CPP/7zip/Archive/XzHandler.cpp
 
 #include "lib7z/core/CodecRegistry.h"
-#include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/SubStream.h"
 
 #include "../HandlerUtil.h"
 
@@ -68,16 +68,7 @@ class XzReader : public ArchiveReader {
         if (testMode == 0)
             Z7_TRY(cb->getStream(idx, &out, 0));
 
-        // Read entire compressed stream
-        std::vector<Byte> compressed;
-        if (_packSize > 0) {
-            compressed.resize((size_t)_packSize);
-            _stream->seek(0, io::SeekOrigin::Set);
-            Z7_TRY(ReadStream(_stream.get(), compressed.data(), (SizeT)_packSize));
-        }
-
-        // Handle empty input (no compressed data to decode)
-        if (compressed.empty()) {
+        if (!_packSize) {
             if (cb)
                 Z7_TRY(cb->setOperationResult(0));
             return {};
@@ -91,25 +82,14 @@ class XzReader : public ArchiveReader {
             return ErrorCode::NotImplemented;
         }
 
-        io::MemoryReader mr(compressed.data(), compressed.size());
-
-        if (out) {
-            // Real extraction: decompress and write to output stream
-            auto res = decoder->code(mr, *out, compressed.size(), {}, cb);
-            if (!res) {
-                if (cb)
-                    Z7_TRY(cb->setOperationResult(2)); // DataError
-                return res;
-            }
-        } else {
-            // Test mode: decompress to null sink to verify integrity
-            NullWriter nullW;
-            auto res = decoder->code(mr, nullW, compressed.size(), {}, cb);
-            if (!res) {
-                if (cb)
-                    Z7_TRY(cb->setOperationResult(2)); // DataError
-                return res;
-            }
+        io::SubReader input(*_stream, 0, _packSize);
+        NullWriter sink;
+        io::SequentialWriter& destination = out ? *out : sink;
+        auto result = decoder->code(input, destination, _packSize, {}, cb);
+        if (!result) {
+            if (cb && result.error() != ErrorCode::ProgressAbort)
+                Z7_TRY(cb->setOperationResult(2));
+            return result;
         }
 
         if (cb)

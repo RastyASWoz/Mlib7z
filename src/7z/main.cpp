@@ -1,12 +1,13 @@
 // 7z CLI: argument parsing and high-level command dispatch.
-#include "Common.h"
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
 #include "lib7z/mlib7z.hpp"
 #include "lib7z/text/Utf.h"
 
-#include <charconv>
+#include "Common.h"
+
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cwchar>
 #include <exception>
@@ -32,25 +33,44 @@ static void parseBenchArg(const std::string& arg, Options& opts) {
         }
     } else if (arg.find("-md") == 0) {
         auto size = arg.substr(3);
-        if (!size.empty() && size.front() == '=') size.erase(0, 1);
+        if (!size.empty() && size.front() == '=')
+            size.erase(0, 1);
         unsigned shift = 0;
         if (!size.empty()) {
             switch (size.back()) {
-            case 'b': case 'B': shift = 0; break;
-            case 'k': case 'K': shift = 10; break;
-            case 'm': case 'M': shift = 20; break;
-            case 'g': case 'G': shift = 30; break;
-            default: shift = 32; break; // No suffix: dictionary exponent.
+            case 'b':
+            case 'B':
+                shift = 0;
+                break;
+            case 'k':
+            case 'K':
+                shift = 10;
+                break;
+            case 'm':
+            case 'M':
+                shift = 20;
+                break;
+            case 'g':
+            case 'G':
+                shift = 30;
+                break;
+            default:
+                shift = 32;
+                break; // No suffix: dictionary exponent.
             }
         }
         const bool bytes = !size.empty() && shift != 32;
-        if (bytes) size.pop_back();
+        if (bytes)
+            size.pop_back();
         bool valid = parseUnsigned(size, value);
         uint32_t bits = value;
         if (valid && bytes) {
             valid = value != 0 && (value & (value - 1)) == 0;
             bits = shift;
-            while (value > 1) { value >>= 1; ++bits; }
+            while (value > 1) {
+                value >>= 1;
+                ++bits;
+            }
         }
         if (!valid || bits < 10 || bits > 30) {
             opts.argumentError = "Benchmark dictionary must be a power of two from 1 KiB to 1 GiB (-md16 or -md16m)";
@@ -60,10 +80,12 @@ static void parseBenchArg(const std::string& arg, Options& opts) {
         }
     } else if (arg.find("-mmt") == 0) {
         auto threads = arg.substr(4);
-        if (!threads.empty() && threads.front() == '=') threads.erase(0, 1);
+        if (!threads.empty() && threads.front() == '=')
+            threads.erase(0, 1);
         if (threads.empty() || threads == "on") {
             value = std::thread::hardware_concurrency();
-            if (value == 0) value = 1;
+            if (value == 0)
+                value = 1;
         } else if (threads == "off") {
             value = 1;
         } else if (!parseUnsigned(threads, value)) {
@@ -77,10 +99,19 @@ static void parseBenchArg(const std::string& arg, Options& opts) {
         }
     } else if (arg.find("-mm") == 0) {
         auto method = arg.substr(3);
-        if (!method.empty() && method.front() == '=') method.erase(0, 1);
-        for (auto& c : method) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (method.find("deflate") != std::string::npos || method.find("zip") != std::string::npos) {
+        if (!method.empty() && method.front() == '=')
+            method.erase(0, 1);
+        for (auto& c : method)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (method.find("bzip2") != std::string::npos) {
+            opts.benchMethod = "BZip2";
+        } else if (method.find("deflate") != std::string::npos || method.find("zip") != std::string::npos) {
             opts.benchMethod = "Deflate";
+        } else if (method.find("copy") != std::string::npos || method.find("tar") != std::string::npos ||
+                   method.find("store") != std::string::npos) {
+            opts.benchMethod = "Copy";
+        } else if (method.find("lzma2") != std::string::npos || method == "xz") {
+            opts.benchMethod = "LZMA2";
         } else if (method.find("lzma") != std::string::npos) {
             opts.benchMethod = "LZMA";
         } else {
@@ -215,6 +246,7 @@ static void printHelp() {
                 "  -so           : extract file bytes to stdout (x/e)\n"
                 "  -y            : assume Yes on all queries\n");
     std::printf("\nBenchmark: 7z b [iterations] [-md{bits|size[k|m|g]}] [-mmt{threads|=on}]\n");
+    std::printf("  -mm={LZMA|LZMA2|XZ|Deflate|BZip2|Copy} (XZ selects the LZMA2 codec)\n");
 }
 
 static mlib7z::CreateOptions createOptions(const Options& opts) {
@@ -234,8 +266,7 @@ static int writeExitCode(const mlib7z::VoidResult& result) {
         std::printf("Updated archive\n");
         return 0;
     }
-    std::fprintf(stderr, "ERROR: Archive update failed (code=%d)\n",
-                 static_cast<int>(result.error()));
+    std::fprintf(stderr, "ERROR: Archive update failed (code=%d)\n", static_cast<int>(result.error()));
     switch (result.error()) {
     case ErrorCode::InvalidArg:
     case ErrorCode::FileNotFound:
@@ -270,8 +301,7 @@ static int cmdDelete(const Options& opts) {
     if (opts.archivePath.empty() || opts.filters.empty()) {
         return 1;
     }
-    return writeExitCode(mlib7z::Archive::removeFiles(fs::u8path(opts.archivePath), opts.filters,
-                                                      createOptions(opts)));
+    return writeExitCode(mlib7z::Archive::removeFiles(fs::u8path(opts.archivePath), opts.filters, createOptions(opts)));
 }
 
 static int cmdRename(const Options& opts) {
@@ -282,8 +312,7 @@ static int cmdRename(const Options& opts) {
     for (size_t i = 0; i < opts.filters.size(); i += 2) {
         renames.emplace_back(opts.filters[i], opts.filters[i + 1]);
     }
-    return writeExitCode(
-        mlib7z::Archive::renameFiles(fs::u8path(opts.archivePath), renames, createOptions(opts)));
+    return writeExitCode(mlib7z::Archive::renameFiles(fs::u8path(opts.archivePath), renames, createOptions(opts)));
 }
 
 static int runMain(int argc, char** argv) {
@@ -347,8 +376,7 @@ static int safeMain(int argc, char** argv) {
 int wmain(int argc, wchar_t** argv) {
     std::vector<std::string> arguments;
     for (int i = 0; i < argc; ++i) {
-        arguments.push_back(
-            text::utf16ToUtf8(reinterpret_cast<const UInt16*>(argv[i]), std::wcslen(argv[i])));
+        arguments.push_back(text::utf16ToUtf8(reinterpret_cast<const UInt16*>(argv[i]), std::wcslen(argv[i])));
     }
     std::vector<char*> pointers;
     for (auto& argument : arguments) {

@@ -127,23 +127,32 @@ inline Key key3(const std::string& password, const Byte* salt) {
         key.aes[i] = digest[(i & ~3u) + 3 - (i & 3)];
     return key;
 }
+class CbcDecoder {
+    alignas(16) UInt32 _state[AES_NUM_IVMRK_WORDS];
+
+  public:
+    CbcDecoder(const Key& key, const Byte* iv) {
+        static const bool initialized = [] {
+            AesGenTables();
+            return true;
+        }();
+        (void)initialized;
+        Aes_SetKey_Dec(_state + 4, key.aes.data(), key.size);
+        AesCbc_Init(_state, iv);
+    }
+
+    void decode(Byte* buffer, SizeT size) { AesCbc_Decode(_state, buffer, size / 16); }
+};
 inline std::vector<Byte> decrypt(const Byte* bytes, SizeT size, const Key& key, const Byte* iv) {
     if (size & 15)
         throw Invalid{};
-    static const bool init = [] {
-        AesGenTables();
-        return true;
-    }();
-    (void)init;
-    alignas(16) UInt32 state[AES_NUM_IVMRK_WORDS];
-    Aes_SetKey_Dec(state + 4, key.aes.data(), key.size);
-    AesCbc_Init(state, iv);
+    CbcDecoder decoder(key, iv);
     std::vector<Byte> result(size);
     alignas(16) Byte buffer[65536];
     for (SizeT position = 0; position < size;) {
         SizeT length = std::min<SizeT>(size - position, sizeof(buffer));
         std::copy_n(bytes + position, length, buffer);
-        AesCbc_Decode(state, buffer, length / 16);
+        decoder.decode(buffer, length);
         std::copy_n(buffer, length, result.data() + position);
         position += length;
     }

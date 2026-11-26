@@ -7,7 +7,7 @@
 #include "Alloc.h"
 #include "Ppmd7.h"
 #include "Rar3Filters.h"
-#include "RarBits.h"
+#include "RarWindow.h"
 
 #include <algorithm>
 #include <array>
@@ -17,13 +17,14 @@ namespace {
 class Rar3Decoder : public ICoder {
     bool _keep = false, _tables = false, _lz = true, _ppmError = true;
     unsigned _dictionary = 22, _escape = 2, _previousAlign = 0, _alignCount = 0;
-    std::vector<Byte> _history;
+    rar::Dictionary _window;
     std::array<UInt32, 4> _reps{};
     UInt32 _last = 0;
     std::array<Byte, 404> _levels{};
     rar::Huffman _main, _distance, _align, _length;
     CPpmd7 _ppm{};
     rar::Bits* _input = nullptr;
+    ErrorCode _ppmReadError = ErrorCode::DataError;
     struct PpmInput {
         IByteIn vt;
         Rar3Decoder* owner;
@@ -34,24 +35,24 @@ class Rar3Decoder : public ICoder {
     };
     std::vector<Program> _programs;
     UInt32 _lastProgram = 0;
-    struct Filter {
-        SizeT offset;
-        UInt32 size;
-        unsigned type;
-        std::array<UInt32, 7> registers;
-    };
     static Byte ppmRead(IByteInPtr input) {
         auto* source = reinterpret_cast<const PpmInput*>(input);
+        auto& decoder = *source->owner;
+        if (decoder._ppmError)
+            return 0;
         try {
-            return (Byte)source->owner->_input->read(8);
-        } catch (const rar::Invalid&) {
-            source->owner->_ppmError = true;
+            return (Byte)decoder._input->read(8);
+        } catch (const rar::Invalid& error) {
+            decoder._ppmError = true;
+            decoder._ppmReadError = error.error;
             return 0;
         }
     }
     int ppmSymbol() {
         int symbol = Ppmd7a_DecodeSymbol(&_ppm);
-        if (_ppmError || symbol < 0)
+        if (_ppmError)
+            throw rar::Invalid{_ppmReadError};
+        if (symbol < 0)
             throw rar::Invalid{};
         return symbol;
     }
@@ -69,7 +70,10 @@ class Rar3Decoder : public ICoder {
                 _escape = bits.read(8);
             _ppm.rc.dec.Stream = &_ppmInput.vt;
             _ppmError = false;
-            if (!Ppmd7a_RangeDec_Init(&_ppm.rc.dec) || _ppmError)
+            bool initialized = Ppmd7a_RangeDec_Init(&_ppm.rc.dec) != 0;
+            if (_ppmError)
+                throw rar::Invalid{_ppmReadError};
+            if (!initialized)
                 throw rar::Invalid{};
             if (flags & 32) {
                 unsigned order = (flags & 31) + 1;
@@ -126,7 +130,7 @@ class Rar3Decoder : public ICoder {
             value = 0xFFFFFF00 | (value << 4) | bits.read(4);
         return value;
     }
-    void filter(rar::Bits& bits, bool ppm, SizeT position, std::vector<Filter>& filters) {
+    void filter(rar::Bits& bits, bool ppm, rar::WindowWriter& window) {
         auto byte = [&]() { return ppm ? (UInt32)ppmSymbol() : bits.read(8); };
         UInt32 flags = byte(), size = (flags & 7) + 1;
         if (size == 7)
@@ -159,13 +163,11 @@ class Rar3Decoder : public ICoder {
         else
             ++_programs[index].executions;
         auto& definition = _programs[index];
-        Filter entry{};
+        rar::Filter entry{};
         UInt32 offset = encodedInteger(program);
         if (flags & 64)
             offset += 258;
-        if (offset > SIZE_MAX - position)
-            throw rar::Invalid{};
-        entry.offset = position + offset;
+        entry.offset = window.position() + offset;
         if (flags & 32)
             definition.size = encodedInteger(program);
         entry.size = definition.size;
@@ -210,9 +212,47 @@ class Rar3Decoder : public ICoder {
                 program.read(8);
         }
         entry.type = definition.type;
-        if (filters.size() >= 8192)
+        if (entry.size >= 0x3C000)
             throw rar::Invalid{};
-        filters.push_back(entry);
+        window.addFilter(entry, true);
+    }
+    static void applyFilter(const rar::Filter& entry, Byte* output, std::vector<Byte>& memory) {
+        UInt32 size = entry.size;
+        memory.resize((SizeT)size * 2 + 32);
+        std::copy_n(output, size, memory.data());
+        Byte* data = memory.data();
+        bool separate = false;
+        switch (entry.type) {
+        case 0:
+        case 1:
+            rar3::E8E9Decode(data, size, (UInt32)entry.offset, entry.type == 1);
+            break;
+        case 2:
+            rar3::ItaniumDecode(data, size, (UInt32)entry.offset);
+            break;
+        case 3:
+            if (!entry.registers[0] || entry.registers[0] > 1024 || size >= 0x1E000)
+                throw rar::Invalid{};
+            rar3::DeltaDecode(data, size, entry.registers[0]);
+            separate = true;
+            break;
+        case 4:
+            if (size < 3 || size >= 0x1E000 || entry.registers[0] < 3 || entry.registers[0] - 3 > size ||
+                entry.registers[1] > 2)
+                throw rar::Invalid{};
+            rar3::RgbDecode(data, size, entry.registers[0], entry.registers[1]);
+            separate = true;
+            break;
+        case 5:
+            if (size >= 0x1E000 || !entry.registers[0] || entry.registers[0] > 128)
+                throw rar::Invalid{};
+            rar3::AudioDecode(data, size, entry.registers[0]);
+            separate = true;
+            break;
+        default:
+            throw rar::Invalid{ErrorCode::Unsupported};
+        }
+        std::copy_n(data + (separate ? size : 0), size, output);
     }
     static UInt32 length(rar::Bits& bits, UInt32 slot, UInt32 minimum) {
         if (slot < 8)
@@ -244,12 +284,11 @@ class Rar3Decoder : public ICoder {
             }
         return {};
     }
-    auto code(io::SequentialReader& input, io::SequentialWriter& output, std::optional<UInt64>,
-              std::optional<UInt64> expected, IProgress*) -> VoidResult override {
-        if (!expected || *expected > SIZE_MAX)
+    auto code(io::SequentialReader& input, io::SequentialWriter& output, std::optional<UInt64> inSize,
+              std::optional<UInt64> expected, IProgress* progress) -> VoidResult override {
+        if (!expected)
             return ErrorCode::InvalidArg;
         if (!_keep) {
-            _history.clear();
             _reps.fill(0);
             _last = 0;
             _levels.fill(0);
@@ -259,33 +298,11 @@ class Rar3Decoder : public ICoder {
             _programs.clear();
             _lastProgram = 0;
         }
-        std::vector<Byte> encoded;
-        Byte buffer[65536];
-        for (;;) {
-            auto result = input.read(buffer, sizeof(buffer));
-            if (!result)
-                return result.error();
-            if (!result.value())
-                break;
-            encoded.insert(encoded.end(), buffer, buffer + result.value());
-        }
-        std::vector<Byte> window = _history;
-        SizeT start = window.size();
-        std::vector<Filter> filters;
-        auto put = [&](Byte value) {
-            if (window.size() - start >= *expected)
-                throw rar::Invalid{};
-            window.push_back(value);
-        };
-        auto copy = [&](UInt32 distance, UInt32 count) {
-            if (!distance || distance > window.size() || distance > (1u << 22) ||
-                count > *expected - (window.size() - start))
-                throw rar::Invalid{};
-            for (UInt32 i = 0; i < count; ++i)
-                window.push_back(window[window.size() - distance]);
-        };
+        constexpr SizeT kWindowSize = 1u << 22;
+        _window.prepare(kWindowSize, _keep);
+        rar::WindowWriter window(_window, output, progress, applyFilter, *expected, kWindowSize);
         try {
-            rar::Bits bits(encoded.data(), encoded.size());
+            rar::Bits bits(input, inSize, progress, window.written());
             _input = &bits;
             if (!_tables)
                 tables(bits);
@@ -313,7 +330,7 @@ class Rar3Decoder : public ICoder {
                             continue;
                         }
                         if (next == 3) {
-                            filter(bits, true, window.size() - start, filters);
+                            filter(bits, true, window);
                             continue;
                         }
                         if (next == 4 || next == 5) {
@@ -325,16 +342,16 @@ class Rar3Decoder : public ICoder {
                                 count += 28;
                             }
                             count += (UInt32)ppmSymbol();
-                            copy(distance + 1, count);
+                            window.copy(distance + 1, count);
                             continue;
                         }
                     }
-                    put((Byte)value);
+                    window.put((Byte)value);
                     continue;
                 }
                 UInt32 symbol = _main.decode(bits);
                 if (symbol < 256) {
-                    put((Byte)symbol);
+                    window.put((Byte)symbol);
                     continue;
                 }
                 if (symbol == 256) {
@@ -346,7 +363,7 @@ class Rar3Decoder : public ICoder {
                     continue;
                 }
                 if (symbol == 257) {
-                    filter(bits, false, window.size() - start, filters);
+                    filter(bits, false, window);
                     continue;
                 }
                 UInt32 count = _last, distance = _reps[0];
@@ -397,58 +414,15 @@ class Rar3Decoder : public ICoder {
                     _reps[0] = distance;
                 }
                 _last = count;
-                copy(distance + 1, count);
+                window.copy(distance + 1, count);
             }
-            if (window.size() - start != *expected)
-                throw rar::Invalid{};
-            std::vector<Byte> decoded(window.begin() + start, window.end());
-            for (const auto& entry : filters) {
-                if (entry.offset > decoded.size() || entry.size > decoded.size() - entry.offset ||
-                    entry.size >= 0x3C000)
-                    throw rar::Invalid{};
-                std::vector<Byte> memory((SizeT)entry.size * 2 + 32);
-                std::copy_n(decoded.data() + entry.offset, entry.size, memory.data());
-                Byte* data = memory.data();
-                UInt32 size = entry.size;
-                bool separate = false;
-                switch (entry.type) {
-                case 0:
-                case 1:
-                    rar3::E8E9Decode(data, size, (UInt32)entry.offset, entry.type == 1);
-                    break;
-                case 2:
-                    rar3::ItaniumDecode(data, size, (UInt32)entry.offset);
-                    break;
-                case 3:
-                    if (!entry.registers[0] || entry.registers[0] > 1024 || size >= 0x1E000)
-                        throw rar::Invalid{};
-                    rar3::DeltaDecode(data, size, entry.registers[0]);
-                    separate = true;
-                    break;
-                case 4:
-                    if (size < 3 || size >= 0x1E000 || entry.registers[0] < 3 || entry.registers[0] - 3 > size ||
-                        entry.registers[1] > 2)
-                        throw rar::Invalid{};
-                    rar3::RgbDecode(data, size, entry.registers[0], entry.registers[1]);
-                    separate = true;
-                    break;
-                case 5:
-                    if (size >= 0x1E000 || !entry.registers[0] || entry.registers[0] > 128)
-                        throw rar::Invalid{};
-                    rar3::AudioDecode(data, size, entry.registers[0]);
-                    separate = true;
-                    break;
-                default:
-                    throw rar::Invalid{ErrorCode::Unsupported};
-                }
-                std::copy_n(data + (separate ? size : 0), size, decoded.data() + entry.offset);
-            }
-            SizeT keep = std::min<SizeT>(window.size(), 1u << 22);
-            _history.assign(window.end() - keep, window.end());
-            return output.writeExact(decoded.data(), decoded.size());
+            window.finish();
+            _input = nullptr;
+            return {};
         } catch (const rar::Invalid& error) {
+            _input = nullptr;
             _tables = false;
-            _history.clear();
+            _window.reset();
             _ppmError = true;
             return error.error;
         }

@@ -4,7 +4,7 @@
 #include "lib7z/core/CodecRegistry.h"
 
 #include "Rar5Filters.h"
-#include "RarBits.h"
+#include "RarWindow.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@ namespace {
 class Rar5Decoder : public ICoder {
     unsigned _bits = 22;
     bool _keep = false, _ready = false, _strict = true;
-    std::vector<Byte> _history;
+    rar::Dictionary _dictionary;
     std::array<UInt64, 4> _reps{};
     UInt32 _last = 0;
     rar::Huffman _main, _distance, _length, _align;
@@ -66,6 +66,17 @@ class Rar5Decoder : public ICoder {
             value |= bits.read(8) << (i * 8);
         return value;
     }
+    static void applyFilter(const rar::Filter& filter, Byte* data, std::vector<Byte>& scratch) {
+        Byte* output = nullptr;
+        if (filter.type == FILTER_DELTA) {
+            scratch.resize(std::max<SizeT>(filter.size, 1));
+            output = scratch.data();
+        }
+        if (!applyRar5Filter(filter.type, data, filter.size, filter.offset, filter.registers[0], output))
+            throw rar::Invalid{ErrorCode::Unsupported};
+        if (output)
+            std::copy_n(output, filter.size, data);
+    }
 
   public:
     auto setDecoderProperties(const Byte* bytes, SizeT size) -> VoidResult override {
@@ -88,46 +99,28 @@ class Rar5Decoder : public ICoder {
             }
         return {};
     }
-    auto code(io::SequentialReader& input, io::SequentialWriter& output, std::optional<UInt64>,
-              std::optional<UInt64> expected, IProgress*) -> VoidResult override {
-        if (!expected || *expected > SIZE_MAX)
+    auto code(io::SequentialReader& input, io::SequentialWriter& output, std::optional<UInt64> inSize,
+              std::optional<UInt64> expected, IProgress* progress) -> VoidResult override {
+        if (!expected)
             return ErrorCode::InvalidArg;
         if (!_keep) {
-            _history.clear();
             _reps.fill(0);
             _last = 0;
             _ready = false;
         }
-        std::vector<Byte> encoded;
-        Byte buffer[65536];
-        for (;;) {
-            auto result = input.read(buffer, sizeof(buffer));
-            if (!result)
-                return result.error();
-            if (!result.value())
-                break;
-            encoded.insert(encoded.end(), buffer, buffer + result.value());
-        }
-        struct Filter {
-            SizeT start, size;
-            unsigned type, channels;
-        };
-        std::vector<Filter> filters;
-        std::vector<Byte> window = _history;
-        SizeT start = window.size();
+        constexpr UInt32 kMaxFilterSize = 1u << 22;
+        SizeT distanceLimit = SizeT(1) << _bits;
+        _dictionary.prepare(std::max<SizeT>(distanceLimit, 2 * kMaxFilterSize), _keep);
+        rar::WindowWriter window(_dictionary, output, progress, applyFilter, *expected, distanceLimit);
         auto match = [&](UInt64 distance, UInt32 count) {
-            if (!distance || distance > window.size() || distance > (UInt64(1) << _bits) ||
-                count > *expected - (window.size() - start))
-                throw rar::Invalid{};
-            for (UInt32 i = 0; i < count; ++i)
-                window.push_back(window[window.size() - (SizeT)distance]);
+            window.copy(distance, count);
             _last = count;
         };
         try {
-            rar::Bits bits(encoded.data(), encoded.size());
+            rar::Bits bits(input, inSize, progress, window.written());
             bool last = false;
             while (!last) {
-                bits.limit(encoded.size() * 8);
+                bits.limit(bits.inputLimit());
                 bits.align();
                 UInt32 flags = bits.read(8), checksum = bits.read(8) ^ flags;
                 unsigned bytes = ((flags >> 3) & 3) + 1;
@@ -141,9 +134,9 @@ class Rar5Decoder : public ICoder {
                 }
                 if (checksum != 0x5A || !size)
                     throw rar::Invalid{};
-                SizeT blockStart = bits.position();
-                SizeT blockBits = (SizeT)(size - 1) * 8 + (flags & 7) + 1;
-                if (blockBits > encoded.size() * 8 - blockStart)
+                UInt64 blockStart = bits.position();
+                UInt64 blockBits = (UInt64)(size - 1) * 8 + (flags & 7) + 1;
+                if (blockBits > bits.inputLimit() - blockStart)
                     throw rar::Invalid{};
                 bits.limit(blockStart + blockBits);
                 last = (flags & 0x40) != 0;
@@ -153,23 +146,18 @@ class Rar5Decoder : public ICoder {
                     throw rar::Invalid{};
                 while (bits.position() < bits.limit()) {
                     UInt32 symbol = _main.decode(bits);
-                    if (symbol < 256) {
-                        if (window.size() - start >= *expected)
-                            throw rar::Invalid{};
-                        window.push_back((Byte)symbol);
-                    } else if (symbol == 256) {
+                    if (symbol < 256)
+                        window.put((Byte)symbol);
+                    else if (symbol == 256) {
                         UInt32 offset = integer(bits), sizeValue = integer(bits);
                         unsigned type = bits.read(3), channels = 0;
                         if (type == 0)
                             channels = bits.read(5) + 1;
-                        SizeT position = window.size() - start;
-                        if (type > 3 || offset > *expected - position || sizeValue > *expected - position - offset ||
-                            sizeValue > (1u << 22))
+                        UInt64 position = window.position();
+                        if (type > FILTER_ARM || offset > *expected - position ||
+                            sizeValue > *expected - position - offset || sizeValue > kMaxFilterSize)
                             throw rar::Invalid{ErrorCode::Unsupported};
-                        position += offset;
-                        if (!filters.empty() && position < filters.back().start + filters.back().size)
-                            throw rar::Invalid{};
-                        filters.push_back({position, sizeValue, type, channels});
+                        window.addFilter({position + offset, sizeValue, type, {channels}}, false);
                     } else if (symbol == 257) {
                         if (!_last)
                             throw rar::Invalid{};
@@ -206,32 +194,14 @@ class Rar5Decoder : public ICoder {
                     }
                 }
             }
-            if (window.size() - start != *expected)
-                throw rar::Invalid{};
-            // Final byte may contain unused padding bits; no further blocks.
-            SizeT used = (bits.position() + 7) / 8;
-            if (used > encoded.size() || encoded.size() - used > (_strict ? 0u : 15u))
-                throw rar::Invalid{};
-            std::vector<Byte> decoded(window.begin() + start, window.end());
-            for (const auto& filter : filters) {
-                if (filter.start > decoded.size() || filter.size > decoded.size() - filter.start)
-                    throw rar::Invalid{};
-                Byte* source = decoded.data() + filter.start;
-                if (filter.type == 0) {
-                    std::vector<Byte> temporary(filter.size);
-                    if (!applyRar5Filter(filter.type, source, filter.size, filter.start, filter.channels,
-                                         temporary.data()))
-                        throw rar::Invalid{ErrorCode::Unsupported};
-                    std::copy(temporary.begin(), temporary.end(), source);
-                } else if (!applyRar5Filter(filter.type, source, filter.size, filter.start, 0, nullptr))
-                    throw rar::Invalid{ErrorCode::Unsupported};
-            }
-            SizeT keep = (SizeT)std::min<UInt64>(window.size(), UInt64(1) << _bits);
-            _history.assign(window.end() - keep, window.end());
-            return output.writeExact(decoded.data(), decoded.size());
+            bits.finish(_strict ? 0 : 15);
+            if (inSize && bits.bytesUsed() != *inSize)
+                throw rar::Invalid{ErrorCode::UnexpectedEnd};
+            window.finish();
+            return {};
         } catch (const rar::Invalid& error) {
             _ready = false;
-            _history.clear();
+            _dictionary.reset();
             return error.error;
         }
     }

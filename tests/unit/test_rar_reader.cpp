@@ -28,11 +28,13 @@ class Capture : public archive::IArchiveExtractCallback {
   public:
     std::vector<Byte> bytes;
     unsigned streams = 0;
+    bool cancelAfterWrite = false;
     auto getStream(UInt32, std::unique_ptr<io::SequentialWriter>* output, Int32) -> VoidResult override {
         ++streams;
         *output = std::make_unique<Destination>(bytes);
         return {};
     }
+    auto onProgress(const UInt64*, const UInt64*) -> bool override { return !cancelAfterWrite || bytes.empty(); }
 };
 static auto open(archive::ArchiveReader& reader, const std::filesystem::path& path) -> VoidResult {
     auto input = std::make_unique<io::FileInStream>();
@@ -46,15 +48,17 @@ static auto password(archive::ArchiveReader& reader, const std::string& value) -
     PropertyValue property = value;
     return reader.setProperties(&name, &property, 1);
 }
-static void selected(archive::ArchiveReader& reader, const std::vector<Byte>& expected) {
-    UInt32 index = UINT32_MAX;
+static UInt32 branchIndex(archive::ArchiveReader& reader) {
     for (UInt32 i = 0; i < reader.numItems(); ++i) {
         auto item = reader.item(i);
         REQUIRE(item);
         if (item.value().name == "branch.bin")
-            index = i;
+            return i;
     }
-    REQUIRE(index != UINT32_MAX);
+    throw std::runtime_error("branch.bin missing");
+}
+static void selected(archive::ArchiveReader& reader, const std::vector<Byte>& expected) {
+    UInt32 index = branchIndex(reader);
     Capture capture;
     REQUIRE(reader.extract(&index, 1, 0, &capture));
     REQUIRE(capture.streams == 1);
@@ -116,6 +120,12 @@ int main(int count, char** args) {
             for (unsigned byte = 0; byte < 4; ++byte)
                 expected.push_back((Byte)(value >> (byte * 8)));
         }
+        UInt32 index = branchIndex(*reader);
+        Capture cancelled;
+        cancelled.cancelAfterWrite = true;
+        auto result = reader->extract(&index, 1, 0, &cancelled);
+        REQUIRE(!result && result.error() == ErrorCode::ProgressAbort);
+        REQUIRE(!cancelled.bytes.empty() && cancelled.bytes.size() < expected.size());
         selected(*reader, expected);
         std::puts("RAR reader state / password invalidation / selected solid extraction passed");
         return 0;

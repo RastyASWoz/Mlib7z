@@ -1,6 +1,5 @@
 // Modern RAR archive reader: bounded headers, explicit codecs and integrity.
 #include "lib7z/core/CodecRegistry.h"
-#include "lib7z/io/MemoryStream.h"
 #include "lib7z/io/SubStream.h"
 #include "lib7z/text/Utf.h"
 #include "lib7z/time/FileTime.h"
@@ -59,13 +58,130 @@ struct RarFile {
     std::vector<RarPart> parts;
     bool more = false;
 };
+
+class PackedReader : public io::SequentialReader {
+    io::RandomAccessReader& _stream;
+    const std::vector<RarPart>& _parts;
+    SizeT _index = 0;
+    UInt64 _offset = 0;
+    UInt32 _crc = CRC_INIT_VAL;
+
+  public:
+    PackedReader(io::RandomAccessReader& stream, const std::vector<RarPart>& parts) : _stream(stream), _parts(parts) {}
+
+    auto read(Byte* bytes, SizeT size) -> Result<SizeT> override {
+        if (!size)
+            return SizeT{0};
+        while (_index < _parts.size()) {
+            const auto& part = _parts[_index];
+            SizeT count = (SizeT)std::min<UInt64>(size, part.size - _offset);
+            if (count) {
+                io::SubReader input(_stream, part.offset + _offset, count);
+                Z7_TRY(input.readExact(bytes, count));
+                if (part.packedCrc)
+                    _crc = CrcUpdate(_crc, bytes, count);
+                _offset += count;
+            }
+            if (_offset == part.size) {
+                if (part.packedCrc && CRC_GET_DIGEST(_crc) != *part.packedCrc)
+                    return ErrorCode::CRCError;
+                ++_index;
+                _offset = 0;
+                _crc = CRC_INIT_VAL;
+            }
+            if (count)
+                return count;
+        }
+        return SizeT{0};
+    }
+};
+
+class EncryptedReader : public io::SequentialReader {
+    io::SequentialReader& _input;
+    rarCrypto::CbcDecoder& _decoder;
+    Byte (&_buffer)[65536];
+    UInt64 _remaining;
+    SizeT _position = 0, _available = 0;
+
+  public:
+    EncryptedReader(io::SequentialReader& input, UInt64 size, rarCrypto::CbcDecoder& decoder, Byte (&buffer)[65536])
+        : _input(input), _decoder(decoder), _buffer(buffer), _remaining(size) {}
+
+    auto read(Byte* bytes, SizeT size) -> Result<SizeT> override {
+        if (!size)
+            return SizeT{0};
+        if (_position == _available) {
+            if (!_remaining)
+                return SizeT{0};
+            SizeT count = (SizeT)std::min<UInt64>(sizeof(_buffer), _remaining);
+            Z7_TRY(_input.readExact(_buffer, count));
+            _decoder.decode(_buffer, count);
+            _remaining -= count;
+            _position = 0;
+            _available = count;
+        }
+        SizeT count = std::min(size, _available - _position);
+        std::memcpy(bytes, _buffer + _position, count);
+        _position += count;
+        return count;
+    }
+};
+
+class CheckedOutput : public io::SequentialWriter {
+    IntegrityWriter _output;
+    const RarFile& _file;
+    CBlake2sp& _blake;
+
+  public:
+    CheckedOutput(io::SequentialWriter* output, const RarFile& file, CBlake2sp& blake)
+        : _output(output), _file(file), _blake(blake) {
+        if (_file.blake)
+            Blake2sp_Init(&_blake);
+    }
+
+    auto write(const Byte* bytes, SizeT size) -> Result<SizeT> override {
+        if (size > _file.item.size - _output.size())
+            return ErrorCode::DataError;
+        auto result = _output.write(bytes, size);
+        if (!result)
+            return result.error();
+        if (_file.blake)
+            Blake2sp_Update(&_blake, bytes, result.value());
+        return result;
+    }
+
+    auto verify() -> VoidResult {
+        if (_output.size() != _file.item.size)
+            return ErrorCode::DataError;
+        if (_file.crcDefined) {
+            UInt32 crc = _output.crc();
+            if (_file.mac && _file.key)
+                crc = rarCrypto::crcMac(crc, *_file.key);
+            if (crc != _file.crc)
+                return ErrorCode::CRCError;
+        }
+        if (_file.blake) {
+            rarCrypto::Digest digest;
+            Blake2sp_Final(&_blake, digest.data());
+            if (_file.mac && _file.key) {
+                rarCrypto::Hmac hmac(_file.key->hash.data(), _file.key->hash.size());
+                digest = hmac.digest(digest.data(), digest.size());
+            }
+            if (digest != *_file.blake)
+                return ErrorCode::CRCError;
+        }
+        return {};
+    }
+};
+
 class RarReader : public ArchiveReader {
     std::unique_ptr<io::RandomAccessReader> _stream;
     UInt64 _size = 0, _start = 0;
     std::vector<RarFile> _files;
-    std::vector<std::vector<Byte>> _decoded;
+    std::unique_ptr<codec::ICoder> _decoder;
+    SizeT _nextSolidIndex = 0;
     std::string _password;
-    bool _rar5 = false, _ready = false, _opened = false;
+    bool _rar5 = false, _opened = false;
     std::map<std::string, rarCrypto::Key> _keys;
     auto key3(const Byte* salt) -> rarCrypto::Key {
         if (_password.empty())
@@ -559,81 +675,91 @@ class RarReader : public ArchiveReader {
         if (!main || !ended)
             throw Invalid{};
     }
-    auto decodeAll() -> VoidResult {
-        if (_ready)
+    static bool usesDictionary(const RarFile& file) {
+        return !file.item.isDir && file.method && (file.item.size || file.packed);
+    }
+
+    auto decodeFile(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress) -> VoidResult {
+        const auto& file = _files[index];
+        if (file.item.isDir)
             return {};
-        _decoded.clear();
-        _decoded.resize(_files.size());
-        std::unique_ptr<codec::ICoder> decoder;
-        for (SizeT index = 0; index < _files.size(); ++index) {
-            const auto& file = _files[index];
-            if (file.item.isDir)
-                continue;
-            if (file.packed > SIZE_MAX || file.item.size > SIZE_MAX)
-                return ErrorCode::DataError;
-            std::vector<Byte> packed((SizeT)file.packed);
-            SizeT position = 0;
-            for (const auto& part : file.parts) {
-                SizeT size = (SizeT)part.size;
-                Byte* bytes = size ? packed.data() + position : nullptr;
-                if (size) {
-                    io::SubReader input(*_stream, part.offset, part.size);
-                    Z7_TRY(input.readExact(bytes, size));
-                }
-                if (part.packedCrc && CrcCalc(bytes, size) != *part.packedCrc)
-                    return ErrorCode::CRCError;
-                position += size;
-            }
-            if (file.key) {
-                try {
-                    packed = rarCrypto::decrypt(packed.data(), packed.size(), *file.key, file.key->iv.data());
-                } catch (const Invalid& error) { return error.error; }
-            }
-            auto& data = _decoded[index];
-            if (!file.method) {
-                if (file.packed < file.item.size || file.packed - file.item.size > (file.key ? 15u : 0u))
-                    return ErrorCode::DataError;
-                packed.resize((SizeT)file.item.size);
-                data = std::move(packed);
-            } else if (file.item.size || file.packed) {
-                if (!file.solid || !decoder)
-                    decoder = core::CodecRegistry::instance().createDecoder(_rar5 ? 0x40302 : 0x40301);
-                if (!decoder)
-                    return ErrorCode::Unsupported;
-                Byte bits = (Byte)file.dictionary;
-                Z7_TRY(decoder->setDecoderProperties(&bits, 1));
-                codec::CoderProperty property{codec::CoderPropID::KeepHistory, file.solid};
-                Z7_TRY(decoder->setProperties(&property, 1));
-                Z7_TRY(decoder->setFinishMode(file.key ? 0 : 1));
-                io::MemoryReader input(packed.data(), packed.size());
-                io::MemoryWriter output;
-                Z7_TRY(decoder->code(input, output, file.packed, file.item.size, nullptr));
-                data = output.takeBuffer();
-            }
-            if (data.size() != file.item.size)
-                return ErrorCode::DataError;
-            if (file.crcDefined) {
-                UInt32 crc = CrcCalc(data.data(), data.size());
-                if (file.mac && file.key)
-                    crc = rarCrypto::crcMac(crc, *file.key);
-                if (crc != file.crc)
-                    return ErrorCode::CRCError;
-            }
-            if (file.blake) {
-                alignas(64) CBlake2sp state;
-                std::array<Byte, 32> digest;
-                Blake2sp_Init(&state);
-                Blake2sp_Update(&state, data.data(), data.size());
-                Blake2sp_Final(&state, digest.data());
-                if (file.mac && file.key) {
-                    rarCrypto::Hmac hmac(file.key->hash.data(), 32);
-                    digest = hmac.digest(digest.data(), 32);
-                }
-                if (digest != *file.blake)
-                    return ErrorCode::CRCError;
-            }
+        if (file.key && file.packed % 16)
+            return ErrorCode::DataError;
+        PackedReader packed(*_stream, file.parts);
+        alignas(16) Byte encryptedBuffer[65536];
+        std::optional<rarCrypto::CbcDecoder> cipher;
+        std::optional<EncryptedReader> encrypted;
+        if (file.key) {
+            cipher.emplace(*file.key, file.key->iv.data());
+            encrypted.emplace(packed, file.packed, *cipher, encryptedBuffer);
         }
-        _ready = true;
+        io::SequentialReader& input = encrypted ? *encrypted : static_cast<io::SequentialReader&>(packed);
+        alignas(64) CBlake2sp blake;
+        CheckedOutput output(destination, file, blake);
+        std::unique_ptr<codec::ICoder> decoder;
+        Byte buffer[65536];
+        if (!file.method) {
+            if (file.packed < file.item.size || file.packed - file.item.size > (file.key ? 15u : 0u))
+                return ErrorCode::DataError;
+            UInt64 done = 0;
+            while (done < file.item.size) {
+                if (progress && !progress->onProgress(&done, &done))
+                    return ErrorCode::ProgressAbort;
+                SizeT count = (SizeT)std::min<UInt64>(sizeof(buffer), file.item.size - done);
+                Z7_TRY(input.readExact(buffer, count));
+                Z7_TRY(output.writeExact(buffer, count));
+                done += count;
+            }
+            if (progress && !progress->onProgress(&done, &done))
+                return ErrorCode::ProgressAbort;
+        } else if (usesDictionary(file)) {
+            decoder = std::move(_decoder);
+            if (!decoder)
+                decoder = core::CodecRegistry::instance().createDecoder(_rar5 ? 0x40302 : 0x40301);
+            if (!decoder)
+                return ErrorCode::Unsupported;
+            Byte bits = (Byte)file.dictionary;
+            Z7_TRY(decoder->setDecoderProperties(&bits, 1));
+            codec::CoderProperty property{codec::CoderPropID::KeepHistory, file.solid};
+            Z7_TRY(decoder->setProperties(&property, 1));
+            Z7_TRY(decoder->setFinishMode(file.key ? 0 : 1));
+            Z7_TRY(decoder->code(input, output, file.packed, file.item.size, progress));
+        }
+        // RAR4 can finish before consuming the packed stream's padding.
+        for (;;) {
+            auto result = packed.read(buffer, sizeof(buffer));
+            if (!result)
+                return result.error();
+            if (!result.value())
+                break;
+            if (progress && !progress->onProgress(nullptr, nullptr))
+                return ErrorCode::ProgressAbort;
+        }
+        Z7_TRY(output.verify());
+        if (decoder) {
+            _decoder = std::move(decoder);
+            _nextSolidIndex = index + 1;
+        }
+        return {};
+    }
+
+    auto prepareSolid(SizeT index, codec::IProgress* progress) -> VoidResult {
+        if (_decoder && _nextSolidIndex == index)
+            return {};
+        SizeT start = index;
+        while (start) {
+            const auto& predecessor = _files[--start];
+            if (usesDictionary(predecessor) && !predecessor.solid)
+                break;
+        }
+        if (_decoder && _nextSolidIndex >= start && _nextSolidIndex <= index)
+            start = _nextSolidIndex;
+        else
+            _decoder.reset();
+        for (; start < index; ++start) {
+            if (usesDictionary(_files[start]))
+                Z7_TRY(decodeFile(start, nullptr, progress));
+        }
         return {};
     }
 
@@ -646,8 +772,8 @@ class RarReader : public ArchiveReader {
                     return ErrorCode::InvalidArg;
                 _password = *value;
                 _keys.clear();
-                _ready = false;
-                _decoded.clear();
+                _decoder.reset();
+                _nextSolidIndex = 0;
                 if (_stream) {
                     _opened = false;
                     _files.clear();
@@ -696,8 +822,9 @@ class RarReader : public ArchiveReader {
         _stream.reset();
         _start = _size = 0;
         _files.clear();
-        _decoded.clear();
-        _ready = _rar5 = _opened = false;
+        _decoder.reset();
+        _nextSolidIndex = 0;
+        _rar5 = _opened = false;
         _keys.clear();
     }
     auto numItems() const -> UInt32 override { return _opened ? (UInt32)_files.size() : 0; }
@@ -710,25 +837,22 @@ class RarReader : public ArchiveReader {
         -> VoidResult override {
         if (!_opened)
             return ErrorCode::InvalidArg;
-        Z7_TRY(decodeAll());
         bool all = count == UINT32_MAX;
         if (all)
             count = (UInt32)_files.size();
-        if (!all && count && !indices)
+        if (count && ((!all && !indices) || (!testMode && !callback)))
             return ErrorCode::InvalidArg;
         for (UInt32 i = 0; i < count; ++i) {
             UInt32 index = all ? i : indices[i];
             if (index >= _files.size())
                 return ErrorCode::InvalidArg;
             std::unique_ptr<io::SequentialWriter> output;
-            if (!testMode) {
-                if (!callback)
-                    return ErrorCode::InvalidArg;
+            if (!testMode)
                 Z7_TRY(callback->getStream(index, &output, 0));
-            }
-            const auto& bytes = _decoded[index];
-            if (output && !bytes.empty())
-                Z7_TRY(output->writeExact(bytes.data(), bytes.size()));
+            const auto& file = _files[index];
+            if (file.solid && usesDictionary(file))
+                Z7_TRY(prepareSolid(index, callback));
+            Z7_TRY(decodeFile(index, output.get(), callback));
             if (callback)
                 Z7_TRY(callback->setOperationResult(0));
         }

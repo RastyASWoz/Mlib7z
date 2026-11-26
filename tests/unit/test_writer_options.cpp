@@ -2,9 +2,12 @@
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/io/MemoryStream.h"
 
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <map>
 #include <stdexcept>
+#include <thread>
 using namespace lib7z;
 #define REQUIRE(value)                                                                           \
     do {                                                                                         \
@@ -57,8 +60,78 @@ class Capture : public archive::IArchiveExtractCallback {
         return {};
     }
 };
+class GatedZipReader : public io::SequentialReader {
+    io::MemoryReader _input;
+    std::future<void> _ready;
+
+  public:
+    GatedZipReader(const std::vector<Byte>& bytes, std::future<void> ready) : _input(bytes), _ready(std::move(ready)) {}
+
+    auto read(Byte* data, SizeT size) -> Result<SizeT> override {
+        if (_ready.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+            return ErrorCode::Fail;
+        return _input.read(data, size);
+    }
+};
+
+class ParallelZipInputs : public Inputs {
+    std::promise<void> _resume;
+    const std::vector<Byte>& _output;
+
+  public:
+    bool sawOutOfOrder = false;
+    UInt32 completed = 0, operationResults = 0;
+
+    explicit ParallelZipInputs(const std::vector<Byte>& output) : _output(output) { bytes[1].assign(8192, Byte('B')); }
+
+    auto getStream(UInt32 i, std::unique_ptr<io::SequentialReader>* input) -> VoidResult override {
+        if (i != 0)
+            return Inputs::getStream(i, input);
+        *input = std::make_unique<GatedZipReader>(bytes[0], _resume.get_future());
+        return {};
+    }
+
+    auto onItemProgress(UInt32 index, UInt64 itemBytes, UInt32 written, UInt64 input, UInt64 output) -> bool override {
+        if (!sawOutOfOrder && input == bytes[1].size() && output > 0) {
+            REQUIRE(index == 0 && itemBytes == 0 && written == 0);
+            REQUIRE(_output.empty());
+            sawOutOfOrder = true;
+            _resume.set_value();
+        }
+        REQUIRE(written >= completed && written <= completed + 1);
+        if (written > completed) {
+            REQUIRE(index == written - 1 && itemBytes == bytes[index].size());
+            REQUIRE(input == bytes[0].size() + bytes[1].size());
+            REQUIRE(!_output.empty());
+        }
+        completed = written;
+        return true;
+    }
+
+    auto setOperationResult(Int32 result) -> VoidResult override {
+        REQUIRE(result == 0 && completed == operationResults + 1);
+        ++operationResults;
+        return {};
+    }
+};
+
+static void testParallelZipProgress() {
+    if (std::thread::hardware_concurrency() < 2)
+        return;
+    auto writer = core::ArchiveRegistry::instance().createWriter("Zip");
+    REQUIRE(writer);
+    const std::string names[] = {"method", "threads"};
+    const PropertyValue values[] = {std::string("Deflate"), UInt32{2}};
+    REQUIRE(writer->setProperties(names, values, 2));
+    std::vector<Byte> output;
+    ParallelZipInputs input(output);
+    REQUIRE(writer->updateItems(std::make_unique<Sink>(output), 2, &input));
+    REQUIRE(input.sawOutOfOrder && input.completed == 2 && input.operationResults == 2);
+}
+
 int main() {
     try {
+        testParallelZipProgress();
         struct Case {
             std::string format;
             std::vector<std::string> names;

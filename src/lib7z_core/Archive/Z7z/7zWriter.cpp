@@ -5,10 +5,10 @@
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
 #include "lib7z/io/MemoryStream.h"
-#include "lib7z/io/Stream.h"
 #include "lib7z/text/Utf.h"
 #include "lib7z/time/FileTime.h"
 
+#include "../WriterStream.h"
 #include "7zCrc.h"
 #include "Aes.h"
 #include "Alloc.h"
@@ -53,24 +53,153 @@ class Z7zWriterImpl : public ArchiveWriter {
     Byte _iv[kAesIvSize];
     int _level = 5;
     bool _headerEncryption = false; // -mhe=on
-    bool _solid = true, _explicitMethod = false;
-    UInt32 _method = 0x21;
+    bool _solid = true;
+    UInt32 _method = 0x21, _threads = 0, _dictionarySize = 0;
+    UInt64 _solidBlockSize = 0;
     static constexpr unsigned kNumCyclesPower = 19;
 
     struct FileEntry {
         std::string name;
-        std::vector<Byte> data;
-        bool isDir;
+        UInt64 size = 0;
+        UInt32 crc = 0;
+        bool isDir = false;
+        std::optional<UInt64> expected;
         std::optional<UInt64> mtime;
     };
     struct Pack {
-        std::vector<Byte> bytes, properties;
+        std::vector<Byte> properties;
         std::vector<SizeT> files;
-        UInt64 unpacked = 0, aesSize = 0;
+        UInt64 unpacked = 0, packed = 0, aesSize = 0;
         UInt32 method = 0;
         bool encrypted = false;
         std::array<Byte, kAesSaltSize> salt{};
         std::array<Byte, kAesIvSize> iv{};
+    };
+
+    class SolidInput : public io::SequentialReader {
+        IArchiveUpdateCallback& _callback;
+        std::vector<FileEntry>& _files;
+        Pack& _pack;
+        SizeT _index, _end;
+        std::unique_ptr<io::SequentialReader> _in;
+        UInt32 _crc = CRC_INIT_VAL;
+
+      public:
+        SolidInput(IArchiveUpdateCallback& callback, std::vector<FileEntry>& files, Pack& pack, SizeT start, SizeT end)
+            : _callback(callback), _files(files), _pack(pack), _index(start), _end(end) {}
+
+        auto read(Byte* data, SizeT size) -> Result<SizeT> override {
+            if (!size)
+                return SizeT{0};
+            while (_index < _end) {
+                auto& file = _files[_index];
+                if (!_in) {
+                    Z7_TRY(_callback.getStream(static_cast<UInt32>(_index), &_in));
+                    if (!_in) {
+                        file.isDir = true;
+                        ++_index;
+                        continue;
+                    }
+                    _crc = CRC_INIT_VAL;
+                }
+                auto result = _in->read(data, size);
+                if (!result)
+                    return result.error();
+                if (*result) {
+                    _crc = CrcUpdate(_crc, data, *result);
+                    file.size += *result;
+                    _pack.unpacked += *result;
+                    return *result;
+                }
+                if (file.expected && *file.expected != file.size)
+                    return ErrorCode::DataError;
+                if (file.size) {
+                    file.crc = CRC_GET_DIGEST(_crc);
+                    _pack.files.push_back(_index);
+                }
+                _in.reset();
+                ++_index;
+            }
+            return SizeT{0};
+        }
+    };
+
+    class PrefixedInput : public io::SequentialReader {
+        io::SequentialReader& _in;
+        std::array<Byte, 64 * 1024> _first;
+        SizeT _offset = 0, _size = 0;
+
+      public:
+        explicit PrefixedInput(io::SequentialReader& in) : _in(in) {}
+        auto prime() -> Result<SizeT> {
+            auto result = _in.read(_first.data(), _first.size());
+            if (result)
+                _size = *result;
+            return result;
+        }
+        auto read(Byte* data, SizeT size) -> Result<SizeT> override {
+            if (_offset == _size)
+                return _in.read(data, size);
+            const auto count = std::min(size, _size - _offset);
+            std::memcpy(data, _first.data() + _offset, count);
+            _offset += count;
+            return count;
+        }
+    };
+
+    class AesOutput : public io::SequentialWriter {
+        io::SequentialWriter& _out;
+        alignas(16) UInt32 _aes[AES_NUM_IVMRK_WORDS + 4];
+        alignas(16) Byte _buffer[64 * 1024];
+        SizeT _used = 0;
+        UInt64 _size = 0;
+
+        auto emit() -> VoidResult {
+            const auto full = _used & ~(SizeT(AES_BLOCK_SIZE) - 1);
+            if (full == 0)
+                return {};
+            AesCbc_Encode(_aes, _buffer, full / AES_BLOCK_SIZE);
+            Z7_TRY(_out.writeExact(_buffer, full));
+            _used -= full;
+            std::memmove(_buffer, _buffer + full, _used);
+            return {};
+        }
+
+      public:
+        AesOutput(io::SequentialWriter& out, const std::string& password, const Byte* salt, const Byte* iv)
+            : _out(out) {
+            Byte key[kAesKeySize];
+            const auto bytes = text::passwordBytes(password);
+            deriveKey(bytes.data(), bytes.size(), salt, kAesSaltSize, key);
+            AesGenTables();
+            Aes_SetKey_Enc(_aes + 4, key, kAesKeySize);
+            AesCbc_Init(_aes, iv);
+        }
+
+        auto size() const -> UInt64 { return _size; }
+
+        auto write(const Byte* data, SizeT size) -> Result<SizeT> override {
+            for (SizeT offset = 0; offset < size;) {
+                const auto count = std::min(sizeof(_buffer) - _used, size - offset);
+                std::memcpy(_buffer + _used, data + offset, count);
+                _used += count;
+                offset += count;
+                if (_used == sizeof(_buffer))
+                    Z7_TRY(emit());
+            }
+            Z7_TRY(emit());
+            _size += size;
+            return size;
+        }
+
+        auto finish() -> VoidResult {
+            if (!_used)
+                return {};
+            const auto padded = (_used + AES_BLOCK_SIZE - 1) & ~(SizeT(AES_BLOCK_SIZE) - 1);
+            std::memset(_buffer + _used, 0, padded - _used);
+            _used = padded;
+            return emit();
+        }
     };
 
     static void randomBytes(Byte* buf, SizeT size) {
@@ -145,7 +274,10 @@ class Z7zWriterImpl : public ArchiveWriter {
             return ErrorCode::InvalidArg;
         auto password = _password;
         int level = _level;
-        bool headerEncryption = _headerEncryption, solid = _solid, explicitMethod = _explicitMethod;
+        bool headerEncryption = _headerEncryption, solid = _solid;
+        auto solidBlockSize = _solidBlockSize;
+        auto threads = _threads;
+        auto dictionarySize = _dictionarySize;
         UInt32 method = _method;
         for (UInt32 i = 0; i < numProps; ++i) {
             const auto& name = names[i];
@@ -196,8 +328,21 @@ class Z7zWriterImpl : public ArchiveWriter {
                     method = 0x30101;
                 else
                     return ErrorCode::Unsupported;
-                explicitMethod = true;
                 continue;
+            }
+            if (name == "solidBlockSize") {
+                if (auto value = std::get_if<UInt64>(&values[i])) {
+                    solidBlockSize = *value;
+                    continue;
+                }
+                return ErrorCode::InvalidArg;
+            }
+            if (name == "threads" || name == "dictionarySize") {
+                if (auto value = std::get_if<UInt32>(&values[i])) {
+                    (name == "threads" ? threads : dictionarySize) = *value;
+                    continue;
+                }
+                return ErrorCode::InvalidArg;
             }
             return ErrorCode::Unsupported;
         }
@@ -206,7 +351,9 @@ class Z7zWriterImpl : public ArchiveWriter {
         _headerEncryption = headerEncryption;
         _solid = solid;
         _method = method;
-        _explicitMethod = explicitMethod;
+        _solidBlockSize = solidBlockSize;
+        _threads = threads;
+        _dictionarySize = dictionarySize;
         return {};
     }
 
@@ -215,43 +362,26 @@ class Z7zWriterImpl : public ArchiveWriter {
         if (!outStream || (!callback && numItems))
             return ErrorCode::InvalidArg;
 
-        std::vector<FileEntry> files;
+        if (_headerEncryption && _password.empty())
+            return ErrorCode::InvalidArg;
+        CrcGenerateTable();
+        std::vector<FileEntry> files(numItems);
         for (UInt32 i = 0; i < numItems; ++i) {
             Int32 newData = 1, newProps = 1;
-            UInt32 idx = 0;
-            Z7_TRY(callback->getUpdateItemInfo(i, &newData, &newProps, &idx));
-
-            std::unique_ptr<io::SequentialReader> inStream;
-            Z7_TRY(callback->getStream(i, &inStream));
-
-            std::vector<Byte> fileData;
-            Byte buf[65536];
-            for (;;) {
-                if (!inStream)
-                    break;
-                auto r = inStream->read(buf, sizeof(buf));
-                if (!r)
-                    return r.error();
-                SizeT n = r.value();
-                if (n == 0)
-                    break;
-                fileData.insert(fileData.end(), buf, buf + n);
-            }
-
-            FileEntry fe;
-            std::string name = "file" + std::to_string(i);
-            if (callback) {
-                std::string n;
-                if (callback->getArchiveName(i, &n))
-                    name = std::move(n);
-            }
-            fe.name = std::move(name);
-            fe.data = std::move(fileData);
-            fe.isDir = !inStream;
+            UInt32 oldIndex = 0;
+            Z7_TRY(callback->getUpdateItemInfo(i, &newData, &newProps, &oldIndex));
+            auto& file = files[i];
+            if (!callback->getArchiveName(i, &file.name))
+                file.name = "file" + std::to_string(i);
             FileTime modified{};
             if (callback->getArchiveMTime(i, &modified))
-                fe.mtime = time::toNtfs(modified);
-            files.push_back(std::move(fe));
+                file.mtime = time::toNtfs(modified);
+            UInt64 size = 0;
+            auto known = callback->getArchiveSize(i, &size);
+            if (known)
+                file.expected = size;
+            else if (known.error() != ErrorCode::NotImplemented)
+                return known.error();
         }
 
         Z7_TRY(writeArchive(*outStream, files, callback));
@@ -261,54 +391,90 @@ class Z7zWriterImpl : public ArchiveWriter {
     }
 
   private:
-    auto writeArchive(io::SequentialWriter& out, std::vector<FileEntry>& files, codec::IProgress* progress)
+    auto writeArchive(io::SequentialWriter& out, std::vector<FileEntry>& files, IArchiveUpdateCallback* callback)
         -> VoidResult {
-        if (_headerEncryption && _password.empty())
-            return ErrorCode::InvalidArg;
-        CrcGenerateTable();
+        auto* seekable = out.randomAccess();
+        TemporaryStream spool;
+        UInt64 start = 0;
+        Byte prefix[32] = {};
+        if (seekable) {
+            auto position = seekable->seek(0, io::SeekOrigin::Cur);
+            if (!position)
+                return position.error();
+            start = *position;
+            Z7_TRY(out.writeExact(prefix, sizeof(prefix)));
+        } else {
+            Z7_TRY(spool.open());
+        }
+        auto& payload = seekable ? out : spool.output();
+
         std::vector<Pack> packs;
-        for (SizeT i = 0; i < files.size(); ++i)
-            if (!files[i].data.empty()) {
-                if (packs.empty() || !_solid)
-                    packs.emplace_back();
-                packs.back().files.push_back(i);
+        UInt64 packedSize = 0, unpackedSize = 0, encodedSize = 0;
+        for (SizeT begin = 0; begin < files.size();) {
+            SizeT end = begin + 1;
+            auto expected = files[begin].expected;
+            while (_solid && end < files.size()) {
+                const auto size = files[end].expected;
+                if (_solidBlockSize &&
+                    (!expected || !size ||
+                     (*size && (*expected > _solidBlockSize || *size > _solidBlockSize - *expected))))
+                    break;
+                if (expected && size)
+                    *expected += *size;
+                else
+                    expected.reset();
+                ++end;
             }
-        UInt64 packedSize = 0;
-        for (auto& pack : packs) {
-            if (progress && !progress->onProgress(nullptr, nullptr))
-                return ErrorCode::ProgressAbort;
-            std::vector<Byte> input;
-            for (SizeT index : pack.files)
-                input.insert(input.end(), files[index].data.begin(), files[index].data.end());
-            pack.unpacked = input.size();
+
+            Pack pack;
+            SolidInput input(*callback, files, pack, begin, end);
+            PrefixedInput source(input);
+            begin = end;
+            auto first = source.prime();
+            if (!first)
+                return first.error();
+            if (!*first)
+                continue;
+
             pack.method = _level == 0 ? 0 : _method;
+            pack.encrypted = !_password.empty();
+
+            CountedOutput packed(payload);
+            std::unique_ptr<AesOutput> aes;
+            if (pack.encrypted) {
+                randomBytes(pack.salt.data(), pack.salt.size());
+                randomBytes(pack.iv.data(), pack.iv.size());
+                aes = std::make_unique<AesOutput>(packed, _password, pack.salt.data(), pack.iv.data());
+            }
+            auto& target = aes ? static_cast<io::SequentialWriter&>(*aes) : packed;
+            OffsetProgress progress(callback, unpackedSize, encodedSize);
             if (pack.method) {
                 auto encoder = core::CodecRegistry::instance().createEncoder(pack.method);
                 if (!encoder)
                     return ErrorCode::Unsupported;
-                codec::CoderProperty property{codec::CoderPropID::Level, UInt32(_level)};
-                Z7_TRY(encoder->setProperties(&property, 1));
-                io::MemoryReader source(input);
-                io::MemoryWriter destination, properties;
-                Z7_TRY(encoder->code(source, destination, input.size(), {}, progress));
-                Z7_TRY(encoder->writeCoderProperties(properties));
-                pack.properties = properties.takeBuffer();
-                pack.bytes = destination.takeBuffer();
-                if (!_explicitMethod && pack.bytes.size() >= input.size()) {
-                    pack.method = 0;
-                    pack.properties.clear();
-                    pack.bytes = std::move(input);
-                }
-            } else
-                pack.bytes = std::move(input);
-            pack.aesSize = pack.bytes.size();
-            pack.encrypted = !_password.empty();
-            if (pack.encrypted) {
-                pack.bytes = encryptAes(pack.bytes);
-                std::copy(_salt, _salt + kAesSaltSize, pack.salt.begin());
-                std::copy(_iv, _iv + kAesIvSize, pack.iv.begin());
+                std::vector<codec::CoderProperty> properties{{codec::CoderPropID::Level, UInt32(_level)}};
+                if (_threads)
+                    properties.push_back({codec::CoderPropID::NumThreads, std::min(_threads, UInt32{2})});
+                if (_dictionarySize)
+                    properties.push_back({codec::CoderPropID::DictionarySize, _dictionarySize});
+                Z7_TRY(encoder->setProperties(properties.data(), properties.size()));
+                Z7_TRY(encoder->code(source, target, expected, {}, &progress));
+                io::MemoryWriter encodedProperties;
+                Z7_TRY(encoder->writeCoderProperties(encodedProperties));
+                pack.properties = encodedProperties.takeBuffer();
+            } else {
+                Z7_TRY(copyStream(source, target, &progress));
             }
-            packedSize += pack.bytes.size();
+            pack.aesSize = aes ? aes->size() : packed.size();
+            if (aes)
+                Z7_TRY(aes->finish());
+            pack.packed = packed.size();
+            packedSize += pack.packed;
+            unpackedSize += pack.unpacked;
+            encodedSize += pack.aesSize;
+            if (!callback->onProgress(&unpackedSize, &encodedSize))
+                return ErrorCode::ProgressAbort;
+            packs.push_back(std::move(pack));
         }
         auto header = buildHeader(files, packs);
 
@@ -317,7 +483,7 @@ class Z7zWriterImpl : public ArchiveWriter {
         if (_headerEncryption) {
             // Inner metadata already captured the file stream's salt and IV.
             // Encrypting metadata generates an independent salt and IV.
-            headerPack = encryptAes(header);
+            Z7_TRY(encryptAes(header, headerPack));
             nextHeader.clear();
             nextHeader.push_back(0x17); // EncodedHeader
             nextHeader.push_back(0x06); // PackInfo
@@ -342,17 +508,27 @@ class Z7zWriterImpl : public ArchiveWriter {
             nextHeader.push_back(0);
             nextHeader.push_back(0);
         }
-        Z7_TRY(out.writeExact(kSignature, sizeof(kSignature)));
-        const Byte version[] = {0, 4};
-        Z7_TRY(out.writeExact(version, sizeof(version)));
-        Byte startHeader[24] = {};
+        std::copy(std::begin(kSignature), std::end(kSignature), prefix);
+        prefix[7] = 4;
+        Byte* startHeader = prefix + 8;
         writeUInt64LE(startHeader + 4, packedSize + headerPack.size());
         writeUInt64LE(startHeader + 12, nextHeader.size());
         SetUi32(startHeader + 20, CrcCalc(nextHeader.data(), nextHeader.size()));
         SetUi32(startHeader, CrcCalc(startHeader + 4, 20));
-        Z7_TRY(out.writeExact(startHeader, sizeof(startHeader)));
-        for (const auto& pack : packs)
-            Z7_TRY(out.writeExact(pack.bytes.data(), pack.bytes.size()));
+        if (seekable) {
+            auto position = seekable->seek(static_cast<Int64>(start), io::SeekOrigin::Set);
+            if (!position)
+                return position.error();
+            Z7_TRY(out.writeExact(prefix, sizeof(prefix)));
+            position = seekable->seek(static_cast<Int64>(start + sizeof(prefix) + packedSize), io::SeekOrigin::Set);
+            if (!position)
+                return position.error();
+        } else {
+            Z7_TRY(out.writeExact(prefix, sizeof(prefix)));
+            Z7_TRY(spool.rewind());
+            OffsetProgress progress(callback, unpackedSize, encodedSize);
+            Z7_TRY(copyStream(spool.input(), out, &progress, false));
+        }
         Z7_TRY(out.writeExact(headerPack.data(), headerPack.size()));
         return out.writeExact(nextHeader.data(), nextHeader.size());
     }
@@ -366,44 +542,23 @@ class Z7zWriterImpl : public ArchiveWriter {
         header.insert(header.end(), iv, iv + kAesIvSize);
     }
 
-    std::vector<Byte> encryptAes(const std::vector<Byte>& data) {
-        if (data.empty())
-            return {};
-
+    auto encryptAes(const std::vector<Byte>& data, std::vector<Byte>& result) -> VoidResult {
         randomBytes(_salt, kAesSaltSize);
         randomBytes(_iv, kAesIvSize);
 
-        Byte key[kAesKeySize];
-        auto password = text::passwordBytes(_password);
-        deriveKey(password.data(), password.size(), _salt, kAesSaltSize, key);
-
-        AesGenTables();
-
-        constexpr unsigned kAesWords = AES_NUM_IVMRK_WORDS + 4;
-        std::vector<Byte> aesBuf(kAesWords * sizeof(UInt32) + 32);
-        uintptr_t addr = (uintptr_t)aesBuf.data();
-        addr = (addr + 15) & ~(uintptr_t)15;
-        UInt32* aes = (UInt32*)addr;
-
-        Aes_SetKey_Enc(aes + 4, key, kAesKeySize);
-        AesCbc_Init(aes, _iv);
-
-        SizeT paddedSize = (data.size() + AES_BLOCK_SIZE - 1) & ~(SizeT)(AES_BLOCK_SIZE - 1);
-        std::vector<Byte> padded(paddedSize, 0);
-        std::memcpy(padded.data(), data.data(), data.size());
-
-        size_t numBlocks = paddedSize / AES_BLOCK_SIZE;
-        if (numBlocks > 0)
-            AesCbc_Encode(aes, padded.data(), numBlocks);
-
-        return padded;
+        io::MemoryWriter output;
+        AesOutput aes(output, _password, _salt, _iv);
+        Z7_TRY(aes.writeExact(data.data(), data.size()));
+        Z7_TRY(aes.finish());
+        result = output.takeBuffer();
+        return {};
     }
 
     std::vector<Byte> buildHeader(const std::vector<FileEntry>& files, const std::vector<Pack>& packs) {
         std::vector<Byte> h{0x01}; // Header
         SizeT emptyCount = 0;
         for (const auto& file : files)
-            if (file.data.empty())
+            if (!file.size)
                 ++emptyCount;
         if (!packs.empty()) {
             h.push_back(0x04); // MainStreamsInfo
@@ -412,7 +567,7 @@ class Z7zWriterImpl : public ArchiveWriter {
             writeVarInt(h, packs.size());
             h.push_back(0x09);
             for (const auto& pack : packs)
-                writeVarInt(h, pack.bytes.size());
+                writeVarInt(h, pack.packed);
             h.push_back(0);
             h.push_back(0x07);
             h.push_back(0x0B);
@@ -454,13 +609,13 @@ class Z7zWriterImpl : public ArchiveWriter {
                 h.push_back(0x09);
                 for (const auto& pack : packs)
                     for (SizeT i = 0; i + 1 < pack.files.size(); ++i)
-                        writeVarInt(h, files[pack.files[i]].data.size());
+                        writeVarInt(h, files[pack.files[i]].size);
             }
             h.push_back(0x0A);
             h.push_back(1); // per-file CRCs (no folder-level digest)
             for (const auto& pack : packs)
                 for (SizeT index : pack.files) {
-                    UInt32 crc = CrcCalc(files[index].data.data(), files[index].data.size());
+                    UInt32 crc = files[index].crc;
                     for (unsigned shift = 0; shift < 32; shift += 8)
                         h.push_back((Byte)(crc >> shift));
                 }
@@ -485,7 +640,7 @@ class Z7zWriterImpl : public ArchiveWriter {
             std::vector<Byte> fileBits((emptyCount + 7) / 8, 0);
             size_t index = 0;
             for (size_t i = 0; i < files.size(); ++i)
-                if (files[i].data.empty()) {
+                if (!files[i].size) {
                     emptyBits[i / 8] |= (Byte)(0x80 >> (i % 8));
                     if (!files[i].isDir)
                         fileBits[index / 8] |= (Byte)(0x80 >> (index % 8));

@@ -1,60 +1,47 @@
 // Bz2Writer.cpp — BZip2 archive writer
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
-#include "lib7z/io/MemoryStream.h"
 
 #include "../HandlerUtil.h"
-
-#include <cstring>
-#include <vector>
 
 namespace lib7z::archive {
 namespace {
 
 class Bz2Writer : public ArchiveWriter {
-  public:
-    auto updateItems(std::unique_ptr<io::SequentialWriter> out, UInt32 n, IArchiveUpdateCallback* cb)
-        -> VoidResult override {
-        if (n != 1 || !cb)
-            return ErrorCode::InvalidArg;
-        for (UInt32 i = 0; i < n; i++) {
-            Int32 nd = 1, np = 1;
-            UInt32 ia = 0;
-            Z7_TRY(cb->getUpdateItemInfo(i, &nd, &np, &ia));
-            std::unique_ptr<io::SequentialReader> in;
-            Z7_TRY(cb->getStream(i, &in));
-            if (!in)
-                continue;
-            std::vector<Byte> data;
-            Byte b[65536];
-            for (;;) {
-                auto r = in->read(b, sizeof(b));
-                if (!r)
-                    return r.error();
-                SizeT sz = r.value();
-                if (!sz)
-                    break;
-                data.insert(data.end(), b, b + sz);
-            }
+    UInt32 _level = 9;
 
-            // BZip2 encoder produces the complete stream (header + data + EOS footer)
-            auto enc = core::CodecRegistry::instance().createEncoder(0x40202);
-            if (enc) {
-                lib7z::io::MemoryReader mr(data.data(), data.size());
-                lib7z::io::MemoryWriter mw;
-                auto res = enc->code(mr, mw, data.size(), {}, cb);
-                if (res) {
-                    Z7_TRY(out->writeExact(mw.buffer().data(), mw.buffer().size()));
-                } else {
-                    return res.error();
-                }
-            } else {
-                return ErrorCode::Unsupported;
+  public:
+    auto setProperties(const std::string* names, const PropertyValue* values, UInt32 count) -> VoidResult override {
+        for (UInt32 i = 0; i < count; ++i) {
+            if (names[i] == "mx") {
+                const auto* level = std::get_if<UInt32>(&values[i]);
+                if (!level || *level > 9)
+                    return ErrorCode::InvalidArg;
+                _level = *level;
             }
         }
-        if (cb)
-            Z7_TRY(cb->setOperationResult(0));
         return {};
+    }
+
+    auto updateItems(std::unique_ptr<io::SequentialWriter> out, UInt32 n, IArchiveUpdateCallback* cb)
+        -> VoidResult override {
+        if (!out || n != 1 || !cb)
+            return ErrorCode::InvalidArg;
+        Int32 newData = 1, newProps = 1;
+        UInt32 index = 0;
+        Z7_TRY(cb->getUpdateItemInfo(0, &newData, &newProps, &index));
+        std::unique_ptr<io::SequentialReader> in;
+        Z7_TRY(cb->getStream(0, &in));
+        if (!in)
+            return ErrorCode::InvalidArg;
+
+        auto encoder = core::CodecRegistry::instance().createEncoder(0x40202);
+        if (!encoder)
+            return ErrorCode::Unsupported;
+        const codec::CoderProperty level{codec::CoderPropID::Level, _level};
+        Z7_TRY(encoder->setProperties(&level, 1));
+        Z7_TRY(encoder->code(*in, *out, {}, {}, cb));
+        return cb->setOperationResult(0);
     }
 };
 

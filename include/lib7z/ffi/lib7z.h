@@ -56,6 +56,13 @@ typedef enum {
 // ====================================================================
 typedef struct mlib7z_archive_s* mlib7z_archive_t;
 
+typedef enum {
+    MLIB7Z_PROGRESS_NONE = 0,
+    MLIB7Z_PROGRESS_PACKING = 1,
+    MLIB7Z_PROGRESS_ENCODING = 2,
+    MLIB7Z_PROGRESS_COMPLETED = 3
+} mlib7z_progress_phase_t;
+
 typedef struct {
     const char* current_item;
     uint64_t current_item_bytes;
@@ -64,6 +71,13 @@ typedef struct {
     uint64_t total_bytes_expected;
     size_t completed_items;
     size_t total_items;
+    uint64_t total_bytes_read;
+    uint64_t total_bytes_encoded;
+    uint64_t total_bytes_compressed;
+    uint64_t total_bytes_written;
+    uint64_t phase_bytes_expected;
+    uint64_t phase_bytes_written;
+    mlib7z_progress_phase_t phase;
 } mlib7z_progress_info_t;
 
 // info and current_item are borrowed for this synchronous call only.
@@ -77,9 +91,9 @@ typedef struct {
     uint32_t mtime_unix; // UTC Unix seconds; 0 if unavailable or out of range.
     int is_dir;
     int encrypted;
-    uint32_t crc32;        // 0 if unavailable (see has_crc).
-    int has_crc;           // 1 if crc32 is defined, 0 otherwise.
-    const char* sym_link;  // UTF-8; borrowed like name, or NULL if absent.
+    uint32_t crc32; // 0 if unavailable (see has_crc).
+    int has_crc; // 1 if crc32 is defined, 0 otherwise.
+    const char* sym_link; // UTF-8; borrowed like name, or NULL if absent.
     const char* hard_link; // UTF-8; borrowed like name, or NULL if absent.
 } mlib7z_item_info_t;
 
@@ -140,10 +154,10 @@ typedef enum {
 
 typedef struct {
     mlib7z_overwrite_policy_t overwrite_policy;
-    int preserve_timestamps;        // 0 = off, non-zero = on (default 1).
-    int preserve_posix_attributes;  // 0 = off, non-zero = on (default 1).
-    int preserve_links;             // 0 = off, non-zero = on (default 1).
-    int strip_path;                 // 0 = off (default), non-zero = on.
+    int preserve_timestamps; // 0 = off, non-zero = on (default 1).
+    int preserve_posix_attributes; // 0 = off, non-zero = on (default 1).
+    int preserve_links; // 0 = off, non-zero = on (default 1).
+    int strip_path; // 0 = off (default), non-zero = on.
     mlib7z_error_policy_t error_policy;
     int preserve_alternate_streams; // 0 = off (default), non-zero = on.
     mlib7z_progress_cb progress_cb;
@@ -171,18 +185,24 @@ LIB7Z_API lib7z_error_t mlib7z_test(mlib7z_archive_t archive, const size_t* indi
                                     size_t* out_ok_count, size_t* out_err_count);
 
 typedef struct {
-    const char* format;            // UTF-8; NULL or "" selects archive_path's extension.
-    int compression_level;         // -1 = format default, or 0-9.
-    const char* method;            // UTF-8; NULL or "" for format default.
-    int solid;                     // -1 = format default, 0 = off, 1 = on.
-    const char* password;          // UTF-8; NULL or "" for no password.
-    int header_encryption;         // -1 = format default, 0 = off, 1 = on (-mhe).
+    const char* format; // UTF-8; NULL or "" selects archive_path's extension.
+    int compression_level; // -1 = format default, or 0-9.
+    const char* method; // UTF-8; NULL or "" for format default.
+    int solid; // -1 = format default, 0 = off, 1 = on.
+    const char* password; // UTF-8; NULL or "" for no password.
+    int header_encryption; // -1 = format default, 0 = off, 1 = on (-mhe).
     const char* encryption_method; // UTF-8; NULL or "" for default (e.g. "AES256", "ZipCrypto").
-    const char* base_dir;          // UTF-8; NULL or "" for default relative root.
-    uint64_t volume_size;          // 0 = single file; >0 splits into .001, .002, ...
+    const char* base_dir; // UTF-8; NULL or "" for default relative root.
+    uint64_t volume_size; // 0 = single file; >0 splits into .001, .002, ...
     mlib7z_progress_cb progress_cb;
     void* user_data;
 } mlib7z_create_options_t;
+
+typedef struct {
+    uint64_t solid_block_size;
+    uint32_t threads;
+    uint32_t dictionary_size;
+} mlib7z_engine_options_t;
 
 LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options);
 
@@ -195,6 +215,11 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_
                                                             mlib7z_progress_cb cb, void* user_data);
 LIB7Z_API lib7z_error_t mlib7z_create_archive_ex(const char* archive_path, const char** file_paths, size_t file_count,
                                                  const mlib7z_create_options_t* options);
+LIB7Z_API lib7z_error_t mlib7z_create_archive_with_engine_options(const char* archive_path, const char** file_paths,
+                                                                  size_t file_count,
+                                                                  const mlib7z_create_options_t* options,
+                                                                  const mlib7z_engine_options_t* engine_options);
+
 LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory(const char* archive_path, const char* dir_path,
                                                              const char* password);
 LIB7Z_API lib7z_error_t mlib7z_create_archive_from_directory_ex(const char* archive_path, const char* dir_path,

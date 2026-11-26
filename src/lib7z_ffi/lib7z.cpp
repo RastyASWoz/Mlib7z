@@ -88,16 +88,25 @@ static auto progressCallback(mlib7z_progress_cb callback, void* userData) -> mli
     if (!callback)
         return nullptr;
     return [callback, userData](const mlib7z::ProgressInfo& info) {
-        const mlib7z_progress_info_t progress{
-            info.currentItem.c_str(), info.currentItemBytes,   info.currentItemTotalBytes,
-            info.totalBytesProcessed, info.totalBytesExpected, info.completedItems,
-            info.totalItems};
+        const mlib7z_progress_info_t progress{info.currentItem.c_str(),
+                                              info.currentItemBytes,
+                                              info.currentItemTotalBytes,
+                                              info.totalBytesProcessed,
+                                              info.totalBytesExpected,
+                                              info.completedItems,
+                                              info.totalItems,
+                                              info.totalBytesRead,
+                                              info.totalBytesEncoded,
+                                              info.totalBytesCompressed,
+                                              info.totalBytesWritten,
+                                              info.phaseBytesExpected,
+                                              info.phaseBytesWritten,
+                                              static_cast<mlib7z_progress_phase_t>(info.phase)};
         return callback(&progress, userData) == 0;
     };
 }
 
-static auto toCreateOptions(const mlib7z_create_options_t* opts,
-                            mlib7z::CreateOptions& out) -> lib7z_error_t {
+static auto toCreateOptions(const mlib7z_create_options_t* opts, mlib7z::CreateOptions& out) -> lib7z_error_t {
     out = mlib7z::CreateOptions{};
     if (!opts)
         return LIB7Z_OK;
@@ -127,24 +136,32 @@ static auto toCreateOptions(const mlib7z_create_options_t* opts,
     return LIB7Z_OK;
 }
 
-static auto toExtractOptions(const mlib7z_extract_options_t* opts,
-                             mlib7z::ExtractOptions& out) -> lib7z_error_t {
+static auto toExtractOptions(const mlib7z_extract_options_t* opts, mlib7z::ExtractOptions& out) -> lib7z_error_t {
     out = mlib7z::ExtractOptions{};
     if (!opts)
         return LIB7Z_OK;
     switch (opts->overwrite_policy) {
-    case MLIB7Z_OVERWRITE_ALWAYS: out.overwritePolicy = mlib7z::OverwritePolicy::Always; break;
-    case MLIB7Z_OVERWRITE_SKIP: out.overwritePolicy = mlib7z::OverwritePolicy::Skip; break;
-    case MLIB7Z_OVERWRITE_RENAME_OUTPUT: out.overwritePolicy = mlib7z::OverwritePolicy::RenameOutput; break;
-    case MLIB7Z_OVERWRITE_RENAME_EXISTING: out.overwritePolicy = mlib7z::OverwritePolicy::RenameExisting; break;
-    default: return LIB7Z_ERR_INVALID_ARG;
+    case MLIB7Z_OVERWRITE_ALWAYS:
+        out.overwritePolicy = mlib7z::OverwritePolicy::Always;
+        break;
+    case MLIB7Z_OVERWRITE_SKIP:
+        out.overwritePolicy = mlib7z::OverwritePolicy::Skip;
+        break;
+    case MLIB7Z_OVERWRITE_RENAME_OUTPUT:
+        out.overwritePolicy = mlib7z::OverwritePolicy::RenameOutput;
+        break;
+    case MLIB7Z_OVERWRITE_RENAME_EXISTING:
+        out.overwritePolicy = mlib7z::OverwritePolicy::RenameExisting;
+        break;
+    default:
+        return LIB7Z_ERR_INVALID_ARG;
     }
     if (opts->error_policy != MLIB7Z_ERROR_POLICY_ABORT &&
-        opts->error_policy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE)
+        opts->error_policy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE) {
         return LIB7Z_ERR_INVALID_ARG;
-    out.errorPolicy = opts->error_policy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE
-                          ? mlib7z::ErrorPolicy::SkipAndContinue
-                          : mlib7z::ErrorPolicy::Abort;
+    }
+    out.errorPolicy = opts->error_policy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE ? mlib7z::ErrorPolicy::SkipAndContinue
+                                                                                  : mlib7z::ErrorPolicy::Abort;
     out.preserveTimestamps = (opts->preserve_timestamps != 0);
     out.preservePosixAttributes = (opts->preserve_posix_attributes != 0);
     out.preserveLinks = (opts->preserve_links != 0);
@@ -201,12 +218,25 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_with_progress(const char* archive_
 
 LIB7Z_API lib7z_error_t mlib7z_create_archive_ex(const char* archive_path, const char** file_paths, size_t file_count,
                                                  const mlib7z_create_options_t* options) {
+    return mlib7z_create_archive_with_engine_options(archive_path, file_paths, file_count, options, nullptr);
+}
+
+LIB7Z_API lib7z_error_t mlib7z_create_archive_with_engine_options(const char* archive_path, const char** file_paths,
+                                                                  size_t file_count,
+                                                                  const mlib7z_create_options_t* options,
+                                                                  const mlib7z_engine_options_t* engine_options) {
     try {
         if (!archive_path || !*archive_path || !file_paths || !file_count || file_count > UINT32_MAX)
             return LIB7Z_ERR_INVALID_ARG;
         mlib7z::CreateOptions cppOptions;
         if (const auto err = toCreateOptions(options, cppOptions); err != LIB7Z_OK)
             return err;
+        if (engine_options) {
+            if (engine_options->solid_block_size)
+                cppOptions.solidBlockSize = engine_options->solid_block_size;
+            cppOptions.threads = engine_options->threads;
+            cppOptions.dictionarySize = engine_options->dictionary_size;
+        }
         std::vector<std::filesystem::path> paths;
         paths.reserve(file_count);
         for (size_t i = 0; i < file_count; ++i) {
@@ -490,15 +520,23 @@ LIB7Z_API lib7z_error_t mlib7z_item_info(mlib7z_archive_t archive, size_t index,
         auto& item = result.value();
         const auto cached = archive->name_cache.try_emplace(index, std::move(item.name)).first;
         const char* symLink = nullptr;
-        if (!item.symLink.empty())
+        if (!item.symLink.empty()) {
             symLink = archive->sym_link_cache.try_emplace(index, std::move(item.symLink)).first->second.c_str();
+        }
         const char* hardLink = nullptr;
-        if (!item.hardLink.empty())
+        if (!item.hardLink.empty()) {
             hardLink = archive->hard_link_cache.try_emplace(index, std::move(item.hardLink)).first->second.c_str();
-        *out_info = {cached->second.c_str(), item.size,          item.packedSize,
-                     unixTime(item),         item.isDir ? 1 : 0, item.encrypted ? 1 : 0,
-                     item.crc.value_or(0),   item.crc.has_value() ? 1 : 0,
-                     symLink,                hardLink};
+        }
+        *out_info = {cached->second.c_str(),
+                     item.size,
+                     item.packedSize,
+                     unixTime(item),
+                     item.isDir ? 1 : 0,
+                     item.encrypted ? 1 : 0,
+                     item.crc.value_or(0),
+                     item.crc.has_value() ? 1 : 0,
+                     symLink,
+                     hardLink};
         return LIB7Z_OK;
     } catch (const std::exception&) { return LIB7Z_ERR_FAIL; } catch (...) {
         return LIB7Z_ERR_FAIL;
@@ -814,6 +852,22 @@ struct FfiUpdateCallback : archive::IArchiveUpdateCallback {
             *in = std::move(stream);
         } else {
             *in = std::make_unique<io::MemoryReader>(item.data.data(), item.data.size());
+        }
+        return {};
+    }
+    auto getArchiveSize(UInt32 i, UInt64* size) -> VoidResult override {
+        if (i >= items.size())
+            return ErrorCode::InvalidArg;
+        const auto& item = items[i];
+        if (item.sourcePath) {
+            io::FileInStream input;
+            Z7_TRY(input.open(item.sourcePath->c_str()));
+            auto result = input.size();
+            if (!result)
+                return result.error();
+            *size = *result;
+        } else {
+            *size = item.data.size();
         }
         return {};
     }

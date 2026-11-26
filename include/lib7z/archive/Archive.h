@@ -127,6 +127,14 @@ class IArchiveUpdateCallback : public codec::IProgress {
         (void)size;
         return ErrorCode::NotImplemented;
     }
+    // The index identifies the current entry; completedItems counts entries written.
+    virtual auto onItemProgress(UInt32 index, UInt64 itemBytes, UInt32 completedItems, UInt64 inSize, UInt64 outSize)
+        -> bool {
+        (void)index;
+        (void)itemBytes;
+        (void)completedItems;
+        return onProgress(&inSize, &outSize);
+    }
 };
 
 // ====================================================================

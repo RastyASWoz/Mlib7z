@@ -29,8 +29,8 @@ class FileInStream : public RandomAccessReader {
     auto size() -> Result<UInt64> override { return _file.size(); }
 };
 
-// FileOutStream — adapts FileWriter into SequentialWriter
-class FileOutStream : public SequentialWriter {
+// FileOutStream — adapts FileWriter into RandomAccessWriter
+class FileOutStream : public RandomAccessWriter {
     FileWriter _file;
 
   public:
@@ -46,6 +46,8 @@ class FileOutStream : public SequentialWriter {
     auto isOpen() const -> bool { return _file.isOpen(); }
 
     auto write(const Byte* data, SizeT size) -> Result<SizeT> override { return _file.write(data, size); }
+    auto seek(Int64 offset, SeekOrigin origin) -> Result<UInt64> override { return _file.seek(offset, origin); }
+    auto setSize(UInt64 length) -> VoidResult override { return _file.setLength(length); }
     auto flush() -> VoidResult override { return _file.setEndOfFile(); }
 };
 

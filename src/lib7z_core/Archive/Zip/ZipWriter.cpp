@@ -4,21 +4,24 @@
 
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
-#include "lib7z/io/MemoryStream.h"
 #include "lib7z/time/FileTime.h"
 
 #include "../HandlerUtil.h"
+#include "../WriterStream.h"
 #include "7zCrc.h"
 #include "Aes.h"
 #include "CpuArch.h"
 #include "Sha1.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
-#include <cstdlib>
+#include <chrono>
 #include <cstring>
-#include <ctime>
+#include <future>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace lib7z::archive {
@@ -55,10 +58,6 @@ static void w64(std::vector<Byte>& b, UInt64 v) {
 }
 
 // --- PKWARE traditional Zip encryption (kept as fallback) ---
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4505)
-#endif
 static void zipCryptoUpdate(UInt32& key0, UInt32& key1, UInt32& key2, Byte b) {
     key0 = CRC_UPDATE_BYTE(key0, b);
     key1 = (key1 + (key0 & 0xFF)) * 0x8088405 + 1;
@@ -75,19 +74,6 @@ static void zipCryptoInitKeys(const std::string& password, UInt32& key0, UInt32&
     for (Byte c : password)
         zipCryptoUpdate(key0, key1, key2, c);
 }
-static void zipCryptoTransform(std::vector<Byte>& data, const std::string& password) {
-    UInt32 key0, key1, key2;
-    zipCryptoInitKeys(password, key0, key1, key2);
-    for (auto& b : data) {
-        Byte plain = b;
-        b = (Byte)(plain ^ zipCryptoDecryptByte(key2));
-        zipCryptoUpdate(key0, key1, key2, plain);
-    }
-}
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
-
 // --- WinZip AES cryptography helpers ---
 // HMAC-SHA1
 static void wzAesHmacSha1(const Byte* key, SizeT keyLen, const Byte* data, SizeT dataLen, Byte* mac) {
@@ -144,72 +130,98 @@ static void wzAesPbkdf2(const Byte* pwd, SizeT pwdLen, const Byte* salt, SizeT s
     }
 }
 
-// Generate random salt bytes
-static void genSalt(Byte* salt, SizeT saltLen) {
-    static bool seeded = false;
-    if (!seeded) {
-        srand((unsigned)std::time(nullptr) ^ (unsigned)(uintptr_t)salt);
-        seeded = true;
-    }
-    for (SizeT i = 0; i < saltLen; i++)
-        salt[i] = (Byte)(rand() & 0xFF);
+static void genSalt(Byte* salt, SizeT size) {
+    std::random_device random;
+    for (SizeT i = 0; i < size; ++i)
+        salt[i] = static_cast<Byte>(random());
 }
 
-// Encrypt compressed data with WinZip AES-256.
-// Returns: [salt(16)][pwdVerif(2)][AES-CTR encrypted payload][HMAC(10)]
-static std::vector<Byte> wzAesEncrypt(const std::vector<Byte>& compressed, const std::string& password) {
-    AesGenTables();
+class ZipEncryptionOutput : public io::SequentialWriter {
+    io::SequentialWriter& _out;
+    bool _isAes;
+    UInt32 _aesStorage[AES_NUM_IVMRK_WORDS + 7];
+    UInt32* const _aes = reinterpret_cast<UInt32*>((reinterpret_cast<uintptr_t>(_aesStorage) + 15) & ~uintptr_t{15});
+    Byte _ctr[16];
+    SizeT _position = sizeof(_ctr);
+    Byte _outer[64];
+    CSha1 _mac;
+    UInt32 _key0 = 0, _key1 = 0, _key2 = 0;
 
-    // Generate random salt (keySize / 2 = 16 bytes for AES-256)
-    Byte salt[kWzAesSaltSize];
-    genSalt(salt, kWzAesSaltSize);
+  public:
+    ZipEncryptionOutput(io::SequentialWriter& out, bool isAes) : _out(out), _isAes(isAes) {}
 
-    // Derive 66 bytes via PBKDF2: encKey(32) + hmacKey(32) + pwdVerif(2)
-    Byte dk[66];
-    wzAesPbkdf2((const Byte*)password.data(), (SizeT)password.size(), salt, kWzAesSaltSize, dk,
-                2 * kWzAesKeySize + kWzAesPwdVerifSize);
-
-    // Setup AES-CTR state
-    // Layout: aes[0..3]=counter, aes[4]=keyMode, aes[5+]=roundKeys
-    constexpr unsigned kCtrWords = AES_NUM_IVMRK_WORDS + 4;
-    std::vector<Byte> aesBuf(kCtrWords * sizeof(UInt32) + 32);
-    uintptr_t addr = (uintptr_t)aesBuf.data();
-    addr = (addr + 15) & ~(uintptr_t)15;
-    UInt32* aes = (UInt32*)addr;
-
-    // Set encryption key; counter starts at 1 (matching reader-side initialization)
-    Aes_SetKey_Enc(aes + 4, dk, kWzAesKeySize);
-    std::memset(aes, 0, 16);
-
-    // Assemble output: salt + pwdVerif
-    std::vector<Byte> result;
-    result.reserve(kWzAesSaltSize + kWzAesPwdVerifSize + compressed.size() + kWzAesMacSize);
-    result.insert(result.end(), salt, salt + kWzAesSaltSize);
-    result.insert(result.end(), dk + 2 * kWzAesKeySize, dk + 2 * kWzAesKeySize + kWzAesPwdVerifSize);
-
-    // AES-CTR encrypt the compressed data (calling software AesCtr_Code directly)
-    alignas(16) Byte ctrBlock[16];
-    for (SizeT pos = 0; pos < (SizeT)compressed.size(); pos++) {
-        if ((pos & 15) == 0) {
-            std::memset(ctrBlock, 0, sizeof(ctrBlock));
-            AesCtr_Code(aes, ctrBlock, 1);
+    auto start(const std::string& password, UInt32 crc) -> VoidResult {
+        if (!_isAes) {
+            Byte header[12];
+            genSalt(header, sizeof(header));
+            header[10] = Byte(crc >> 16);
+            header[11] = Byte(crc >> 24);
+            zipCryptoInitKeys(password, _key0, _key1, _key2);
+            return writeExact(header, sizeof(header));
         }
-        result.push_back((Byte)(compressed[pos] ^ ctrBlock[pos & 15]));
+
+        AesGenTables();
+        Byte salt[kWzAesSaltSize];
+        genSalt(salt, sizeof(salt));
+        Byte dk[2 * kWzAesKeySize + kWzAesPwdVerifSize];
+        wzAesPbkdf2(reinterpret_cast<const Byte*>(password.data()), password.size(), salt, sizeof(salt), dk,
+                    sizeof(dk));
+        Aes_SetKey_Enc(_aes + 4, dk, kWzAesKeySize);
+        std::memset(_aes, 0, 16);
+        Byte inner[64];
+        for (SizeT i = 0; i < sizeof(inner); ++i) {
+            const Byte key = i < kWzAesKeySize ? dk[kWzAesKeySize + i] : 0;
+            inner[i] = key ^ 0x36;
+            _outer[i] = key ^ 0x5C;
+        }
+        Sha1_Init(&_mac);
+        Sha1_Update(&_mac, inner, sizeof(inner));
+        Z7_TRY(_out.writeExact(salt, sizeof(salt)));
+        return _out.writeExact(dk + 2 * kWzAesKeySize, kWzAesPwdVerifSize);
     }
 
-    // Append HMAC-SHA1 (first 10 bytes) over salt + pwdVerif + ciphertext
-    Byte mac[20];
-    wzAesHmacSha1(dk + kWzAesKeySize, kWzAesKeySize, result.data() + kWzAesSaltSize + kWzAesPwdVerifSize,
-                  compressed.size(), mac);
-    result.insert(result.end(), mac, mac + kWzAesMacSize);
+    auto write(const Byte* data, SizeT size) -> Result<SizeT> override {
+        Byte buffer[64 * 1024];
+        for (SizeT offset = 0; offset < size;) {
+            const auto count = std::min(sizeof(buffer), size - offset);
+            for (SizeT i = 0; i < count; ++i) {
+                const Byte plain = data[offset + i];
+                if (_isAes) {
+                    if (_position == sizeof(_ctr)) {
+                        std::memset(_ctr, 0, sizeof(_ctr));
+                        AesCtr_Code(_aes, _ctr, 1);
+                        _position = 0;
+                    }
+                    buffer[i] = plain ^ _ctr[_position++];
+                } else {
+                    buffer[i] = plain ^ zipCryptoDecryptByte(_key2);
+                    zipCryptoUpdate(_key0, _key1, _key2, plain);
+                }
+            }
+            if (_isAes)
+                Sha1_Update(&_mac, buffer, count);
+            Z7_TRY(_out.writeExact(buffer, count));
+            offset += count;
+        }
+        return size;
+    }
 
-    return result;
-}
+    auto finish() -> VoidResult {
+        if (!_isAes)
+            return {};
+        Byte inner[20], mac[20];
+        Sha1_Final(&_mac, inner);
+        Sha1_Init(&_mac);
+        Sha1_Update(&_mac, _outer, sizeof(_outer));
+        Sha1_Update(&_mac, inner, sizeof(inner));
+        Sha1_Final(&_mac, mac);
+        return _out.writeExact(mac, kWzAesMacSize);
+    }
+};
 
 // --- Zip entry struct ---
 struct ZE {
     std::string name;
-    std::vector<Byte> cdata;
     UInt32 crc;
     UInt64 csize, usize;
     UInt16 method;
@@ -221,7 +233,7 @@ struct ZE {
 
 // Build extra field for local or central header
 static std::vector<Byte> buildExtra(UInt16 method, UInt16 actualMethod, UInt64 csize, UInt64 usize, UInt64 off,
-                                    bool central) {
+                                    bool central, bool forceSizes = false) {
     std::vector<Byte> xtra;
 
     // WinZip AES extra field (0x9901)
@@ -236,34 +248,137 @@ static std::vector<Byte> buildExtra(UInt16 method, UInt16 actualMethod, UInt64 c
     }
 
     // Zip64 extended information extra field (0x0001)
-    bool needZip64 = (csize > 0xFFFFFFFF) || (usize > 0xFFFFFFFF) || (central && off > 0xFFFFFFFF);
+    const bool largePacked = forceSizes || csize >= UINT32_MAX;
+    const bool largeUnpacked = forceSizes || usize >= UINT32_MAX;
+    const bool largeOffset = central && off >= UINT32_MAX;
+    const bool needZip64 = largePacked || largeUnpacked || largeOffset;
     if (needZip64) {
         UInt16 z64size = 0;
-        if (usize > 0xFFFFFFFF)
+        if (largeUnpacked)
             z64size += 8;
-        if (csize > 0xFFFFFFFF)
+        if (largePacked)
             z64size += 8;
-        if (central && off > 0xFFFFFFFF)
+        if (largeOffset)
             z64size += 8;
         w16(xtra, 0x0001);
         w16(xtra, z64size);
-        if (usize > 0xFFFFFFFF)
+        if (largeUnpacked)
             w64(xtra, usize);
-        if (csize > 0xFFFFFFFF)
+        if (largePacked)
             w64(xtra, csize);
-        if (central && off > 0xFFFFFFFF)
+        if (largeOffset)
             w64(xtra, off);
     }
 
     return xtra;
 }
 
+auto writeLocal(io::SequentialWriter& out, const ZE& entry, bool zip64) -> VoidResult {
+    const auto extra = buildExtra(entry.method, entry.actualMethod, entry.csize, entry.usize, entry.off, false, zip64);
+    std::vector<Byte> header;
+    w32(header, kLocalSig);
+    w16(header, zip64 ? 45 : 20);
+    w16(header, UInt16(0x800 | (entry.encrypted ? 1 : 0)));
+    w16(header, entry.method);
+    w16(header, entry.dosTime);
+    w16(header, entry.dosDate);
+    w32(header, entry.method == 99 ? 0 : entry.crc);
+    w32(header, zip64 ? UINT32_MAX : UInt32(entry.csize));
+    w32(header, zip64 ? UINT32_MAX : UInt32(entry.usize));
+    w16(header, UInt16(entry.name.size()));
+    w16(header, UInt16(extra.size()));
+    header.insert(header.end(), entry.name.begin(), entry.name.end());
+    header.insert(header.end(), extra.begin(), extra.end());
+    return out.writeExact(header.data(), header.size());
+}
+
+class TeeInput : public io::SequentialReader {
+    io::SequentialReader& _in;
+    io::SequentialWriter& _copy;
+
+  public:
+    TeeInput(io::SequentialReader& in, io::SequentialWriter& copy) : _in(in), _copy(copy) {}
+    auto read(Byte* data, SizeT size) -> Result<SizeT> override {
+        auto result = _in.read(data, size);
+        if (!result)
+            return result.error();
+        Z7_TRY(_copy.writeExact(data, *result));
+        return *result;
+    }
+};
+
+struct ZipWork {
+    ZE entry{};
+    std::optional<UInt64> expected;
+    std::unique_ptr<io::SequentialReader> input;
+    TemporaryStream compressed, raw;
+    TemporaryStream* payload = nullptr;
+    UInt64 payloadSize = 0;
+    std::atomic<UInt64> processed{0}, encoded{0};
+};
+
+class ZipWorkerProgress : public codec::IProgress {
+    ZipWork& _work;
+    const std::atomic<bool>& _stop;
+
+  public:
+    ZipWorkerProgress(ZipWork& work, const std::atomic<bool>& stop) : _work(work), _stop(stop) {}
+    auto onProgress(const UInt64* in, const UInt64* out) -> bool override {
+        if (in)
+            _work.processed = *in;
+        if (out)
+            _work.encoded = *out;
+        return !_stop;
+    }
+};
+
+class ZipProgress : public codec::IProgress {
+    IArchiveUpdateCallback& _callback;
+    std::vector<ZipWork>& _batch;
+    UInt32 _first, _written = 0;
+    UInt64 _inputBase, _outputBase;
+
+    auto report(UInt32 current) -> bool {
+        UInt64 itemBytes = 0, input = _inputBase, output = _outputBase;
+        for (UInt32 i = 0; i < _batch.size(); ++i) {
+            const UInt64 processed = _batch[i].processed;
+            if (i == current)
+                itemBytes = processed;
+            input += processed;
+            output += _batch[i].encoded;
+        }
+        return _callback.onItemProgress(_first + current, itemBytes, _first + _written, input, output);
+    }
+
+  public:
+    ZipProgress(IArchiveUpdateCallback& callback, std::vector<ZipWork>& batch, UInt32 first, UInt64 input,
+                UInt64 output)
+        : _callback(callback), _batch(batch), _first(first), _inputBase(input), _outputBase(output) {}
+
+    auto report() -> bool { return report(_written); }
+
+    auto onProgress(const UInt64* input, const UInt64* output) -> bool override {
+        if (input)
+            _batch[_written].processed = *input;
+        if (output)
+            _batch[_written].encoded = *output;
+        return report();
+    }
+
+    auto finishItem() -> VoidResult {
+        const auto current = _written++;
+        if (!report(current))
+            return ErrorCode::ProgressAbort;
+        return _callback.setOperationResult(0);
+    }
+};
+
 // --- ZipWriter ---
 class ZipWriter : public ArchiveWriter {
     std::string _password;
     enum class Method { Auto, Store, Deflate };
     Method _method = Method::Auto;
-    UInt32 _level = 5;
+    UInt32 _level = 5, _threads = 1;
     bool _aes = true, _explicitEncryption = false;
 
   public:
@@ -273,6 +388,7 @@ class ZipWriter : public ArchiveWriter {
         auto password = _password;
         auto method = _method;
         auto level = _level;
+        auto threads = _threads;
         bool aes = _aes, explicitEncryption = _explicitEncryption;
         for (UInt32 i = 0; i < numProps; ++i) {
             if (names[i] == "password") {
@@ -287,6 +403,13 @@ class ZipWriter : public ArchiveWriter {
                 if (!value || *value > 9)
                     return ErrorCode::InvalidArg;
                 level = *value;
+                continue;
+            }
+            if (names[i] == "threads") {
+                auto value = std::get_if<UInt32>(&values[i]);
+                if (!value || *value == 0)
+                    return ErrorCode::InvalidArg;
+                threads = *value;
                 continue;
             }
             bool compression = names[i] == "method" || names[i] == "m";
@@ -321,6 +444,7 @@ class ZipWriter : public ArchiveWriter {
         _level = level;
         _aes = aes;
         _explicitEncryption = explicitEncryption;
+        _threads = threads;
         return {};
     }
 
@@ -329,145 +453,62 @@ class ZipWriter : public ArchiveWriter {
         if (!out || (n && !cb) || (_explicitEncryption && _password.empty()))
             return ErrorCode::InvalidArg;
         CrcGenerateTable();
-        std::vector<Byte> o;
+        auto* seekable = out->randomAccess();
+        UInt64 base = 0;
+        if (seekable) {
+            auto start = seekable->seek(0, io::SeekOrigin::Cur);
+            if (!start)
+                return start.error();
+            base = *start;
+        }
+        CountedOutput output(*out);
         std::vector<ZE> es;
-
-        for (UInt32 i = 0; i < n; i++) {
-            Int32 nd = 1, np = 1;
-            UInt32 ia = 0;
-            Z7_TRY(cb->getUpdateItemInfo(i, &nd, &np, &ia));
-            std::unique_ptr<io::SequentialReader> in;
-            Z7_TRY(cb->getStream(i, &in));
-            bool isDir = !in;
-
-            // Read raw data and compute CRC
-            std::vector<Byte> raw;
-            UInt32 crc = CRC_INIT_VAL;
-            Byte b[65536];
-            for (;;) {
-                if (!in)
-                    break;
-                auto r = in->read(b, sizeof(b));
-                if (!r)
-                    return r.error();
-                SizeT sz = r.value();
-                if (!sz)
-                    break;
-                crc = CrcUpdate(crc, b, sz);
-                raw.insert(raw.end(), b, b + sz);
-            }
-            UInt32 crcF = CRC_GET_DIGEST(crc);
-
-            // Get file metadata
-            std::string name = "file" + std::to_string(i);
-            UInt32 dosTime = 0, dosDate = 0;
-            if (cb) {
-                std::string nm;
-                if (cb->getArchiveName(i, &nm))
-                    name = std::move(nm);
-                FileTime ft;
-                if (cb->getArchiveMTime(i, &ft)) {
-                    auto converted = time::toDos(ft);
-                    dosDate = converted.first;
-                    dosTime = converted.second;
+        es.reserve(n);
+        UInt64 processed = 0, encoded = 0;
+        const bool canCompress = _level && _method != Method::Store;
+        const UInt32 workers =
+            canCompress ? std::min({_threads, std::max(1u, std::thread::hardware_concurrency()), 8u}) : 1;
+        for (UInt32 offset = 0; offset < n;) {
+            const auto count = std::min(n - offset, workers);
+            std::vector<ZipWork> batch(count);
+            for (UInt32 i = 0; i < count; ++i)
+                Z7_TRY(openItem(*cb, offset + i, batch[i]));
+            ZipProgress progress(*cb, batch, offset, processed, encoded);
+            if (count == 1) {
+                auto& work = batch.front();
+                const bool automatic =
+                    work.input && canCompress && _method == Method::Auto && (!work.expected || *work.expected > 32);
+                if (seekable && !automatic && (!work.entry.encrypted || _aes)) {
+                    Z7_TRY(writeDirect(*seekable, base, output, work, progress));
+                } else {
+                    Z7_TRY(stage(work, progress));
+                    Z7_TRY(writeStaged(output, work, &progress));
                 }
+                Z7_TRY(progress.finishItem());
+            } else {
+                Z7_TRY(writeBatch(batch, output, progress));
             }
-
-            if (isDir && !name.empty() && name.back() != '/')
-                name += '/';
-            ZE e;
-            e.name = std::move(name);
-            e.dosTime = (UInt16)dosTime;
-            e.dosDate = (UInt16)dosDate;
-            e.usize = raw.size();
-            e.crc = crcF;
-            e.method = 0;
-            e.actualMethod = 0;
-            e.cdata = std::move(raw);
-
-            // Optional deflate compression
-            if (!isDir && _level && _method != Method::Store && (_method == Method::Deflate || e.usize > 32)) {
-                auto enc = core::CodecRegistry::instance().createEncoder(0x40108);
-                if (!enc)
-                    return ErrorCode::Unsupported;
-                {
-                    codec::CoderProperty level{codec::CoderPropID::Level, _level};
-                    Z7_TRY(enc->setProperties(&level, 1));
-                    lib7z::io::MemoryReader mr(e.cdata.data(), e.cdata.size());
-                    lib7z::io::MemoryWriter mw;
-                    Z7_TRY(enc->code(mr, mw, e.usize, {}, cb));
-                    if (_method == Method::Deflate || mw.buffer().size() < e.usize) {
-                        e.cdata = std::move(mw.buffer());
-                        e.method = 8;
-                    }
-                }
+            for (auto& work : batch) {
+                processed += work.entry.usize;
+                encoded += work.encoded;
+                es.push_back(std::move(work.entry));
             }
-
-            // Save actual compression method before encryption
-            e.actualMethod = e.method;
-
-            e.encrypted = !isDir && !_password.empty();
-            bool useWzAes = e.encrypted && _aes;
-            if (useWzAes) {
-                e.cdata = wzAesEncrypt(e.cdata, _password);
-                e.method = 99;
-            } else if (e.encrypted) {
-                std::vector<Byte> encrypted(12);
-                genSalt(encrypted.data(), encrypted.size());
-                encrypted[10] = Byte(e.crc >> 16);
-                encrypted[11] = Byte(e.crc >> 24);
-                encrypted.insert(encrypted.end(), e.cdata.begin(), e.cdata.end());
-                zipCryptoTransform(encrypted, _password);
-                e.cdata = std::move(encrypted);
-            }
-            e.csize = e.cdata.size();
-
-            e.off = o.size();
-            bool needZip64 = (e.csize > 0xFFFFFFFF) || (e.usize > 0xFFFFFFFF) || (e.off > 0xFFFFFFFF);
-
-            // Build extra field for local header
-            std::vector<Byte> xtra = buildExtra(e.method, e.actualMethod, e.csize, e.usize, e.off, false);
-
-            // Write local file header
-            UInt16 ver = needZip64 ? 45 : 20;
-            UInt16 flags = (UInt16)(0x800 | (e.encrypted ? 1 : 0));
-            UInt32 hdrCrc = useWzAes ? 0 : e.crc;
-            UInt32 hdrCsize = needZip64 ? 0xFFFFFFFF : (UInt32)e.csize;
-            UInt32 hdrUsize = needZip64 ? 0xFFFFFFFF : (UInt32)e.usize;
-
-            w32(o, kLocalSig);
-            w16(o, ver);
-            w16(o, flags);
-            w16(o, e.method);
-            w16(o, (UInt16)dosTime);
-            w16(o, (UInt16)dosDate);
-            w32(o, hdrCrc);
-            w32(o, hdrCsize);
-            w32(o, hdrUsize);
-            w16(o, (UInt16)e.name.size());
-            w16(o, (UInt16)xtra.size());
-            for (char c : e.name)
-                o.push_back((Byte)c);
-            o.insert(o.end(), xtra.begin(), xtra.end());
-            o.insert(o.end(), e.cdata.begin(), e.cdata.end());
-
-            es.push_back(std::move(e));
-            if (cb)
-                Z7_TRY(cb->setOperationResult(0));
+            offset += count;
         }
 
         // --- Central directory ---
-        UInt64 cdOff = o.size();
+        std::vector<Byte> o;
+        UInt64 cdOff = output.size();
         for (auto& e : es) {
             bool wzAes = (e.method == 99);
-            bool eZip64 = (e.csize > 0xFFFFFFFF) || (e.usize > 0xFFFFFFFF) || (e.off > 0xFFFFFFFF);
+            bool eZip64 = (e.csize >= UINT32_MAX) || (e.usize >= UINT32_MAX) || (e.off >= UINT32_MAX);
 
             std::vector<Byte> xtra = buildExtra(e.method, e.actualMethod, e.csize, e.usize, e.off, true);
 
             UInt32 hdrCrc = wzAes ? 0 : e.crc;
-            UInt32 hdrCsize = eZip64 ? 0xFFFFFFFF : (UInt32)e.csize;
-            UInt32 hdrUsize = eZip64 ? 0xFFFFFFFF : (UInt32)e.usize;
-            UInt32 hdrOff = eZip64 ? 0xFFFFFFFF : (UInt32)e.off;
+            UInt32 hdrCsize = e.csize >= UINT32_MAX ? UINT32_MAX : (UInt32)e.csize;
+            UInt32 hdrUsize = e.usize >= UINT32_MAX ? UINT32_MAX : (UInt32)e.usize;
+            UInt32 hdrOff = e.off >= UINT32_MAX ? UINT32_MAX : (UInt32)e.off;
 
             w32(o, kCentralSig);
             w16(o, eZip64 ? 45 : 20); // version made by
@@ -489,16 +530,18 @@ class ZipWriter : public ArchiveWriter {
             for (char c : e.name)
                 o.push_back((Byte)c);
             o.insert(o.end(), xtra.begin(), xtra.end());
+            Z7_TRY(output.writeExact(o.data(), o.size()));
+            o.clear();
         }
 
-        UInt64 cdEnd = o.size();
+        UInt64 cdEnd = output.size();
         UInt64 cdSize = cdEnd - cdOff;
 
         // Determine if Zip64 EOCD is needed
-        bool needZip64 = (es.size() > 0xFFFF) || (cdSize > 0xFFFFFFFF) || (cdOff > 0xFFFFFFFF);
+        bool needZip64 = (es.size() >= UINT16_MAX) || (cdSize >= UINT32_MAX) || (cdOff >= UINT32_MAX);
         if (!needZip64) {
             for (auto& e : es) {
-                if (e.csize > 0xFFFFFFFF || e.usize > 0xFFFFFFFF || e.off > 0xFFFFFFFF) {
+                if (e.csize >= UINT32_MAX || e.usize >= UINT32_MAX || e.off >= UINT32_MAX) {
                     needZip64 = true;
                     break;
                 }
@@ -535,7 +578,173 @@ class ZipWriter : public ArchiveWriter {
         w32(o, needZip64 ? 0xFFFFFFFF : (UInt32)cdOff);
         w16(o, 0); // comment length
 
-        Z7_TRY(out->writeExact(o.data(), o.size()));
+        return output.writeExact(o.data(), o.size());
+    }
+
+  private:
+    auto openItem(IArchiveUpdateCallback& cb, UInt32 index, ZipWork& work) -> VoidResult {
+        Int32 newData = 1, newProps = 1;
+        UInt32 oldIndex = 0;
+        Z7_TRY(cb.getUpdateItemInfo(index, &newData, &newProps, &oldIndex));
+        Z7_TRY(cb.getStream(index, &work.input));
+        auto& entry = work.entry;
+        if (!cb.getArchiveName(index, &entry.name))
+            entry.name = "file" + std::to_string(index);
+        FileTime modified;
+        if (cb.getArchiveMTime(index, &modified)) {
+            const auto dos = time::toDos(modified);
+            entry.dosDate = dos.first;
+            entry.dosTime = dos.second;
+        }
+        if (!work.input && !entry.name.empty() && entry.name.back() != '/')
+            entry.name += '/';
+        if (entry.name.size() > UINT16_MAX)
+            return ErrorCode::InvalidArg;
+        entry.encrypted = work.input && !_password.empty();
+        UInt64 size = 0;
+        auto result = cb.getArchiveSize(index, &size);
+        if (result)
+            work.expected = size;
+        else if (result.error() != ErrorCode::NotImplemented)
+            return result.error();
+        return {};
+    }
+
+    auto encode(ZipWork& work, io::SequentialWriter& out, codec::IProgress& progress, bool deflate,
+                io::SequentialWriter* raw = nullptr) -> VoidResult {
+        if (!work.input)
+            return {};
+        auto& entry = work.entry;
+        CheckedInput input(*work.input);
+        CountedOutput compressed(out);
+        if (deflate) {
+            auto encoder = core::CodecRegistry::instance().createEncoder(0x40108);
+            if (!encoder)
+                return ErrorCode::Unsupported;
+            const codec::CoderProperty level{codec::CoderPropID::Level, _level};
+            Z7_TRY(encoder->setProperties(&level, 1));
+            if (raw) {
+                TeeInput tee(input, *raw);
+                Z7_TRY(encoder->code(tee, compressed, work.expected, {}, &progress));
+            } else {
+                Z7_TRY(encoder->code(input, compressed, work.expected, {}, &progress));
+            }
+        } else {
+            Z7_TRY(copyStream(input, compressed, &progress));
+        }
+        entry.usize = input.size();
+        if (work.expected && entry.usize != *work.expected)
+            return ErrorCode::DataError;
+        entry.crc = input.crc();
+        work.processed = entry.usize;
+        work.encoded = compressed.size();
+        work.payloadSize = compressed.size();
+        entry.actualMethod = deflate ? 8 : 0;
+        return {};
+    }
+
+    auto stage(ZipWork& work, codec::IProgress& progress) -> VoidResult {
+        if (!work.input)
+            return {};
+        const bool automatic = _method == Method::Auto && (!work.expected || *work.expected > 32);
+        const bool deflate = _level && (_method == Method::Deflate || automatic);
+        Z7_TRY(work.compressed.open());
+        if (deflate && automatic)
+            Z7_TRY(work.raw.open());
+        Z7_TRY(encode(work, work.compressed.output(), progress, deflate,
+                      deflate && automatic ? &work.raw.output() : nullptr));
+        work.payload = &work.compressed;
+        if (deflate && automatic && work.payloadSize >= work.entry.usize) {
+            work.payload = &work.raw;
+            work.payloadSize = work.entry.usize;
+            work.entry.actualMethod = 0;
+        }
+        return {};
+    }
+
+    auto writeBatch(std::vector<ZipWork>& batch, CountedOutput& output, ZipProgress& progress) -> VoidResult {
+        std::atomic<bool> stop{false};
+        std::vector<std::future<VoidResult>> tasks;
+        tasks.reserve(batch.size());
+        for (auto& work : batch) {
+            tasks.emplace_back(std::async(std::launch::async, [this, &work, &stop] {
+                ZipWorkerProgress worker(work, stop);
+                return stage(work, worker);
+            }));
+        }
+        for (SizeT i = 0; i < tasks.size(); ++i) {
+            auto& task = tasks[i];
+            while (task.wait_for(std::chrono::milliseconds(25)) != std::future_status::ready) {
+                if (!progress.report()) {
+                    stop = true;
+                    return ErrorCode::ProgressAbort;
+                }
+            }
+            auto result = task.get();
+            if (!result) {
+                stop = true;
+                return result.error();
+            }
+            if (!progress.report()) {
+                stop = true;
+                return ErrorCode::ProgressAbort;
+            }
+            result = writeStaged(output, batch[i], &progress);
+            if (result)
+                result = progress.finishItem();
+            if (!result) {
+                stop = true;
+                return result.error();
+            }
+        }
+        return {};
+    }
+
+    auto writeStaged(CountedOutput& out, ZipWork& work, codec::IProgress* progress) -> VoidResult {
+        auto& entry = work.entry;
+        entry.off = out.size();
+        entry.method = entry.encrypted && _aes ? 99 : entry.actualMethod;
+        entry.csize = work.payloadSize;
+        if (entry.encrypted)
+            entry.csize += _aes ? kWzAesSaltSize + kWzAesPwdVerifSize + kWzAesMacSize : 12;
+        Z7_TRY(writeLocal(out, entry, entry.csize >= UINT32_MAX || entry.usize >= UINT32_MAX));
+        if (!work.payload)
+            return {};
+        Z7_TRY(work.payload->rewind());
+        if (!entry.encrypted)
+            return copyStream(work.payload->input(), out, progress, false);
+        ZipEncryptionOutput encrypted(out, _aes);
+        Z7_TRY(encrypted.start(_password, entry.crc));
+        Z7_TRY(copyStream(work.payload->input(), encrypted, progress, false));
+        return encrypted.finish();
+    }
+
+    auto writeDirect(io::RandomAccessWriter& seekable, UInt64 base, CountedOutput& out, ZipWork& work,
+                     codec::IProgress& progress) -> VoidResult {
+        auto& entry = work.entry;
+        const bool deflate = work.input && _level && _method == Method::Deflate;
+        entry.actualMethod = deflate ? 8 : 0;
+        entry.method = entry.encrypted ? 99 : entry.actualMethod;
+        entry.off = out.size();
+        const bool zip64 = !work.expected || *work.expected >= 0xFFF00000;
+        Z7_TRY(writeLocal(out, entry, zip64));
+        const auto payloadStart = out.size();
+        if (entry.encrypted) {
+            ZipEncryptionOutput encrypted(out, true);
+            Z7_TRY(encrypted.start(_password, 0));
+            Z7_TRY(encode(work, encrypted, progress, deflate));
+            Z7_TRY(encrypted.finish());
+        } else {
+            Z7_TRY(encode(work, out, progress, deflate));
+        }
+        entry.csize = out.size() - payloadStart;
+        auto position = seekable.seek(static_cast<Int64>(base + entry.off), io::SeekOrigin::Set);
+        if (!position)
+            return position.error();
+        Z7_TRY(writeLocal(seekable, entry, zip64));
+        position = seekable.seek(static_cast<Int64>(base + out.size()), io::SeekOrigin::Set);
+        if (!position)
+            return position.error();
         return {};
     }
 };

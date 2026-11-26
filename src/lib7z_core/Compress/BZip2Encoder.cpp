@@ -272,43 +272,37 @@ class BZip2Encoder : public ICoder {
 
     auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64>,
               std::optional<UInt64>, IProgress* progress) -> VoidResult override {
-        // Read all input
-        std::vector<Byte> data;
-        Byte buf[65536];
-        for (;;) {
-            auto r = inStream.read(buf, sizeof(buf));
-            if (!r)
-                return r.error();
-            SizeT n = r.value();
-            if (n == 0)
-                break;
-            data.insert(data.end(), buf, buf + n);
-        }
-        if (progress && !progress->onProgress(nullptr, nullptr))
-            return ErrorCode::ProgressAbort;
-
-        // ---- Stream header: "BZhX" ----
         Byte hdr[4] = {'B', 'Z', 'h', (Byte)('0' + _level)};
-        Z7_TRY(outStream.writeExact(hdr, 4));
+        Z7_TRY(outStream.writeExact(hdr, sizeof(hdr)));
 
-        if (data.empty()) {
-            Byte fin[10] = {0x17, 0x72, 0x45, 0x38, 0x50, 0x90, 0, 0, 0, 0};
-            return outStream.writeExact(fin, 10);
-        }
-
+        // RLE1 can expand a run of four bytes to five.
+        std::vector<Byte> data(_blockSize * 4 / 5);
         std::vector<Byte> blockBuf;
         BzBitWriter bw(blockBuf);
+        UInt64 inputBytes = 0, outputBytes = sizeof(hdr);
         UInt32 combinedCrc = 0;
-        for (SizeT position = 0; position < data.size();) {
-            if (progress && !progress->onProgress(nullptr, nullptr))
+        auto report = [&]() { return !progress || progress->onProgress(&inputBytes, &outputBytes); };
+        bool eof = false;
+        while (!eof) {
+            UInt32 inputSize = 0;
+            while (inputSize < data.size()) {
+                auto result = inStream.read(data.data() + inputSize, data.size() - inputSize);
+                if (!result)
+                    return result.error();
+                if (*result == 0) {
+                    eof = true;
+                    break;
+                }
+                inputSize += static_cast<UInt32>(*result);
+            }
+            if (!inputSize)
+                break;
+            if (!report())
                 return ErrorCode::ProgressAbort;
-            // RLE1 can expand a run of four bytes to five. Reserve that headroom.
-            UInt32 inputSize = (UInt32)std::min<SizeT>(data.size() - position, _blockSize * 4 / 5);
-
             // ============================================================
             // 1. RLE1 (pre-BWT run-length encoding)
             // ============================================================
-            std::vector<Byte> rleData = rle1Encode(data.data() + position, inputSize);
+            std::vector<Byte> rleData = rle1Encode(data.data(), inputSize);
             UInt32 rleSize = (UInt32)rleData.size();
 
             // ============================================================
@@ -317,7 +311,7 @@ class BZip2Encoder : public ICoder {
             size_t sortBufSize = BLOCK_SORT_BUF_SIZE(rleSize);
             std::vector<UInt32> indices(sortBufSize);
             UInt32 bwtPrimaryIndex = BlockSort(indices.data(), rleData.data(), rleSize);
-            if (progress && !progress->onProgress(nullptr, nullptr))
+            if (!report())
                 return ErrorCode::ProgressAbort;
 
             // 3. Build BWT output from indices
@@ -328,7 +322,7 @@ class BZip2Encoder : public ICoder {
             BZip2Crc crc;
             crc.init();
             for (UInt32 i = 0; i < inputSize; i++)
-                crc.update(data[position + i]);
+                crc.update(data[i]);
             UInt32 computedCrc = crc.digest();
 
             // 5. Build in-use bitmap (over BWT output)
@@ -509,7 +503,12 @@ class BZip2Encoder : public ICoder {
             writeEncodedData(bw, symbols, numGroups, codes0.data(), lens0.data(), codes1.data(), lens1.data());
 
             combinedCrc = ((combinedCrc << 1) | (combinedCrc >> 31)) ^ computedCrc;
-            position += inputSize;
+            Z7_TRY(outStream.writeExact(blockBuf.data(), blockBuf.size()));
+            inputBytes += inputSize;
+            outputBytes += blockBuf.size();
+            blockBuf.clear();
+            if (!report())
+                return ErrorCode::ProgressAbort;
         }
         // The combined CRC covers every block, not only the final block.
         bw.write(8, 0x17);
@@ -525,7 +524,8 @@ class BZip2Encoder : public ICoder {
         bw.flush();
 
         Z7_TRY(outStream.writeExact(blockBuf.data(), blockBuf.size()));
-        return {};
+        outputBytes += blockBuf.size();
+        return report() ? VoidResult{} : VoidResult{ErrorCode::ProgressAbort};
     }
 };
 

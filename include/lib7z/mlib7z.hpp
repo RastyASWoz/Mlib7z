@@ -36,6 +36,8 @@ enum class ErrorPolicy {
     SkipAndContinue // Record failed items and continue extracting.
 };
 
+enum class ProgressPhase { None, Packing, Encoding, Completed };
+
 struct ProgressInfo {
     std::string currentItem;
     uint64_t currentItemBytes = 0;
@@ -44,9 +46,16 @@ struct ProgressInfo {
     uint64_t totalBytesExpected = 0;
     size_t completedItems = 0;
     size_t totalItems = 0;
+    uint64_t totalBytesRead = 0; // Bytes read from source and intermediate TAR streams.
+    uint64_t totalBytesEncoded = 0; // Bytes consumed by the encoder.
+    uint64_t totalBytesCompressed = 0; // Bytes reported by the encoder.
+    uint64_t totalBytesWritten = 0; // Extent written to the final archive or volumes.
+    uint64_t phaseBytesExpected = 0;
+    uint64_t phaseBytesWritten = 0; // Includes the intermediate TAR during Packing.
+    ProgressPhase phase = ProgressPhase::None;
 };
 
-// Called synchronously; return false to cancel with ErrorCode::ProgressAbort.
+// Called synchronously. Return false before Completed to cancel with ErrorCode::ProgressAbort.
 using ProgressCallback = std::function<bool(const ProgressInfo& info)>;
 
 struct ExtractOptions {
@@ -77,6 +86,9 @@ struct CreateOptions {
     std::filesystem::path baseDir = "";
     uint64_t volumeSize = 0; // 0 = single file; >0 splits output into .001, .002, ...
     ProgressCallback onProgress = nullptr;
+    std::optional<uint64_t> solidBlockSize;
+    uint32_t threads = 0;
+    uint32_t dictionarySize = 0;
 };
 
 // A transaction is single-use. Failed queued operations also make commit fail.

@@ -4,6 +4,7 @@
     #include "lib7z/ffi/lib7z.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -205,6 +206,144 @@ static void testCpp(const fs::path& root, const fs::path& source, const Contents
     REQUIRE(!failed && failed.error() == ErrorCode::FileNotFound);
 }
 
+static void testCreateProgress(const fs::path& root) {
+    constexpr size_t fileSize = 3 * 1024 * 1024;
+    std::string data(fileSize, '\0');
+    uint32_t state = 1;
+    for (size_t i = 0; i < data.size(); ++i) {
+        state = state * 1664525u + 1013904223u;
+        data[i] = i < 512 * 1024 ? static_cast<char>(state >> 24) : static_cast<char>(i % 251);
+    }
+    const auto first = root / "large-first.bin";
+    const auto second = root / "large-second.bin";
+    writeFile(first, data);
+    writeFile(second, data);
+    const auto third = root / "large-third.bin";
+    writeFile(third, data);
+
+    using Phase = mlib7z::ProgressPhase;
+    for (const auto* format : {"7z", "zip", "tar", "gz", "bz2", "xz", "tar.gz", "tar.bz2", "tar.xz"}) {
+        const std::string type = format;
+        const bool compound = type.find("tar.") == 0;
+        const bool multiple = compound || type == "7z" || type == "zip" || type == "tar";
+        auto sources = multiple ? std::vector<fs::path>{first, second} : std::vector<fs::path>{first};
+        if (type == "zip")
+            sources.push_back(third);
+        const auto target = root / ("progress." + type);
+        const auto firstVolume = fs::u8path(target.u8string() + ".001");
+        CreateOptions options;
+        if (type == "zip") {
+            options.method = "Deflate";
+            options.threads = 2;
+        }
+        if (type == "7z" || type == "zip")
+            options.volumeSize = 256 * 1024;
+        const auto published = options.volumeSize ? firstVolume : target;
+        mlib7z::ProgressInfo previous;
+        bool sawPacking = false, sawEncoding = false, sawStreaming = false;
+        bool sawReadAhead = false, wroteAllZipEntries = false, completed = false;
+        options.onProgress = [&](const mlib7z::ProgressInfo& info) {
+            REQUIRE(info.totalBytesExpected > 0);
+            if (previous.totalBytesExpected)
+                REQUIRE(previous.totalBytesExpected == info.totalBytesExpected);
+            REQUIRE(info.totalBytesProcessed >= previous.totalBytesProcessed);
+            REQUIRE(info.completedItems >= previous.completedItems);
+            REQUIRE(info.completedItems <= sources.size());
+            REQUIRE(info.totalBytesRead >= previous.totalBytesRead);
+            REQUIRE(info.totalBytesEncoded >= previous.totalBytesEncoded);
+            REQUIRE(info.totalBytesRead >= info.totalBytesProcessed);
+            REQUIRE(info.totalBytesCompressed >= previous.totalBytesCompressed);
+            REQUIRE(info.totalBytesWritten >= previous.totalBytesWritten);
+            REQUIRE(info.totalBytesProcessed <= info.totalBytesExpected);
+            if (info.phase == Phase::Packing) {
+                sawPacking = true;
+                REQUIRE(!info.totalBytesEncoded);
+                if (compound)
+                    REQUIRE(!info.totalBytesWritten);
+            }
+            if (info.phase == Phase::Encoding) {
+                sawEncoding = true;
+                REQUIRE(!compound || sawPacking);
+            }
+            if (info.totalBytesRead > info.totalBytesProcessed)
+                sawReadAhead = true;
+            if (info.phase != Phase::Completed) {
+                REQUIRE(!fs::exists(published));
+                if (type == "zip") {
+                    const auto current = std::min(info.completedItems, sources.size() - 1);
+                    const bool writing = info.currentItem == sources[current].filename().u8string();
+                    const bool justWritten =
+                        info.completedItems > 0 &&
+                        info.currentItem == sources[info.completedItems - 1].filename().u8string() &&
+                        info.currentItemBytes == info.currentItemTotalBytes;
+                    REQUIRE(writing || justWritten);
+                    if (info.completedItems == sources.size())
+                        wroteAllZipEntries = true;
+                }
+                if (info.totalBytesProcessed < info.totalBytesExpected && info.phaseBytesWritten > 32)
+                    sawStreaming = true;
+            } else {
+                REQUIRE(fs::exists(published));
+                REQUIRE(info.completedItems == sources.size());
+                REQUIRE(info.totalBytesProcessed == info.totalBytesExpected);
+                REQUIRE(info.totalBytesRead == info.totalBytesExpected);
+                REQUIRE(info.totalBytesEncoded == (type == "tar" ? 0 : info.phaseBytesExpected));
+                REQUIRE(info.totalBytesWritten >= fs::file_size(published));
+                completed = true;
+            }
+            previous = info;
+            return true;
+        };
+        REQUIRE(Archive::create(target, sources, options));
+        REQUIRE(sawPacking == (compound || type == "tar"));
+        REQUIRE(sawEncoding == (type != "tar"));
+        if (type == "gz" || type == "bz2")
+            REQUIRE(sawReadAhead);
+        REQUIRE(sawStreaming && completed);
+        if (type == "zip")
+            REQUIRE(wroteAllZipEntries);
+        REQUIRE(options.volumeSize == 0 || fs::exists(fs::u8path(target.u8string() + ".002")));
+
+        if (multiple && !compound) {
+            Contents expected{{"large-first.bin", data}, {"large-second.bin", data}};
+            if (type == "zip")
+                expected.emplace("large-third.bin", data);
+            verify(published, root / ("streamed-" + type), expected);
+        } else if (compound) {
+            const auto out = root / ("unwrapped-" + type);
+            auto opened = Archive::open(published);
+            REQUIRE(opened && opened.value()->extractAll(out));
+            verify(out / "progress.tar", root / ("streamed-" + type),
+                   {{"large-first.bin", data}, {"large-second.bin", data}});
+        } else {
+            verify(published, root / ("streamed-" + type), {{"progress", data}});
+        }
+
+        const auto cancelledTarget = root / ("cancelled." + type);
+        bool sawCancellation = false;
+        options.onProgress = [&](const mlib7z::ProgressInfo& info) {
+            REQUIRE(info.phase != Phase::Completed);
+            sawCancellation = info.totalBytesProcessed > 64 * 1024;
+            return !sawCancellation;
+        };
+        auto cancelled = Archive::create(cancelledTarget, sources, options);
+        REQUIRE(!cancelled && cancelled.error() == ErrorCode::ProgressAbort);
+        REQUIRE(sawCancellation);
+        REQUIRE(!fs::exists(cancelledTarget));
+        REQUIRE(!fs::exists(fs::u8path(cancelledTarget.u8string() + ".001")));
+        noTemporaryFiles(root);
+        if (compound) {
+            options.onProgress = [](const mlib7z::ProgressInfo& info) {
+                return info.phase != Phase::Encoding || info.totalBytesEncoded <= 64 * 1024;
+            };
+            cancelled = Archive::create(cancelledTarget, sources, options);
+            REQUIRE(!cancelled && cancelled.error() == ErrorCode::ProgressAbort);
+            REQUIRE(!fs::exists(cancelledTarget));
+            noTemporaryFiles(root);
+        }
+    }
+}
+
 #ifdef MLIB7Z_TEST_FFI
 static void testC(const fs::path& root, const fs::path& source, const Contents& contents) {
     const auto first = (source / "first.txt").u8string();
@@ -250,6 +389,7 @@ int main() {
         for (const auto& entry : contents)
             writeFile(source / fs::u8path(entry.first), entry.second);
         testCpp(temporary.path, source, contents);
+        testCreateProgress(temporary.path);
 #ifdef MLIB7Z_TEST_FFI
         testC(temporary.path, source, contents);
 #endif

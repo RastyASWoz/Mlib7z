@@ -122,21 +122,19 @@ void testFormats(const fs::path& root, const fs::path& source, const std::string
         REQUIRE(readFile(incomplete) == "original archive");
         noTemporaryArchives(root);
 
-        // Buffered writers must continue checking cancellation after input I/O.
-        if (format != "tar") {
-            size_t atEnd = 0;
-            bool codecCancelled = false;
-            create.onProgress = [&](const ProgressInfo& info) {
-                if (info.currentItemBytes == payload.size() && info.completedItems == 0 && ++atEnd >= 3) {
-                    codecCancelled = true;
-                    return false;
-                }
-                return true;
-            };
-            REQUIRE(Archive::create(incomplete, source, create).error() == ErrorCode::ProgressAbort);
-            REQUIRE(codecCancelled && readFile(incomplete) == "original archive");
-            noTemporaryArchives(root);
-        }
+        // Cancel after writing the archive, while it is still temporary.
+        bool stoppedBeforeCommit = false;
+        create.onProgress = [&](const ProgressInfo& info) {
+            if (info.phase != ProgressPhase::Completed && info.totalBytesWritten &&
+                info.totalBytesProcessed == info.totalBytesExpected) {
+                stoppedBeforeCommit = true;
+                return false;
+            }
+            return true;
+        };
+        REQUIRE(Archive::create(incomplete, source, create).error() == ErrorCode::ProgressAbort);
+        REQUIRE(stoppedBeforeCommit && readFile(incomplete) == "original archive");
+        noTemporaryArchives(root);
     }
 }
 
@@ -271,7 +269,7 @@ int main() {
     try {
         TempDirectory temporary;
         const auto source = temporary.path / "payload.bin";
-        std::string payload(512 * 1024, '\0');
+        std::string payload(3 * 1024 * 1024, '\0');
         for (size_t i = 0; i < payload.size(); ++i)
             payload[i] = static_cast<char>((i * 37 + i / 251) & 255);
         writeFile(source, payload);

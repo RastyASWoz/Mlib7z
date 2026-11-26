@@ -70,6 +70,8 @@ class SequentialReader {
 // SequentialWriter — replaces ISequentialOutStream
 // ====================================================================
 // Write-only, forward-only stream. Cannot seek.
+class RandomAccessWriter;
+
 class SequentialWriter {
   public:
     virtual ~SequentialWriter() = default;
@@ -95,6 +97,7 @@ class SequentialWriter {
     // Flush any buffered data to the underlying storage.
     // Replaces IOutStreamFinish::OutStreamFinish().
     virtual auto flush() -> VoidResult { return {}; }
+    virtual auto randomAccess() -> RandomAccessWriter* { return nullptr; }
 };
 
 // ====================================================================
@@ -129,6 +132,8 @@ class RandomAccessReader : public SequentialReader {
 // Writable stream with seek support. Extends SequentialWriter.
 class RandomAccessWriter : public SequentialWriter {
   public:
+    auto randomAccess() -> RandomAccessWriter* override { return this; }
+
     // Seek to (offset) relative to (origin). Returns new absolute position.
     virtual auto seek(Int64 offset, SeekOrigin origin) -> Result<UInt64> = 0;
 

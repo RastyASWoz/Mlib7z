@@ -156,7 +156,7 @@ class Lzma2Encoder : public ICoder {
                                     progress ? &progAdapter.vt : nullptr);
 
         if (res != SZ_OK)
-            return ErrorCode::DataError;
+            return fromSRes(res);
         return {};
     }
 };

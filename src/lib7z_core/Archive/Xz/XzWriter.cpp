@@ -1,6 +1,5 @@
 // XzWriter.cpp — XZ archive writer using C/XzEnc.h
 #include "lib7z/core/ArchiveRegistry.h"
-#include "lib7z/io/MemoryStream.h"
 #include "lib7z/io/Stream.h"
 
 #include "../HandlerUtil.h"
@@ -9,22 +8,20 @@
 #include "XzCrc64.h"
 #include "XzEnc.h"
 
-#include <cstring>
-#include <vector>
-
 namespace {
 
 struct CSeqOutStreamAdapter {
     ISeqOutStream vt;
     lib7z::io::SequentialWriter* writer;
+    UInt64 processed = 0;
 };
 
 static size_t CSeqOutStream_Write(ISeqOutStreamPtr p, const void* data, size_t size) {
     auto* self = Z7_CONTAINER_FROM_VTBL(p, CSeqOutStreamAdapter, vt);
-    auto result = self->writer->write(static_cast<const lib7z::Byte*>(data), size);
-    if (!result)
+    if (!self->writer->writeExact(static_cast<const lib7z::Byte*>(data), size))
         return 0;
-    return result.value();
+    self->processed += size;
+    return size;
 }
 
 static void InitSeqOutStream(CSeqOutStreamAdapter* a, lib7z::io::SequentialWriter* w) {
@@ -35,6 +32,7 @@ static void InitSeqOutStream(CSeqOutStreamAdapter* a, lib7z::io::SequentialWrite
 struct CSeqInStreamAdapter {
     ISeqInStream vt;
     lib7z::io::SequentialReader* reader;
+    UInt64 processed = 0;
 };
 
 static SRes CSeqInStream_Read(ISeqInStreamPtr p, void* data, size_t* size) {
@@ -45,6 +43,7 @@ static SRes CSeqInStream_Read(ISeqInStreamPtr p, void* data, size_t* size) {
         return SZ_ERROR_READ;
     }
     *size = result.value();
+    self->processed += *size;
     return SZ_OK;
 }
 
@@ -93,31 +92,18 @@ class XzWriter : public ArchiveWriter {
 
     auto updateItems(std::unique_ptr<io::SequentialWriter> outStream, UInt32 numItems, IArchiveUpdateCallback* callback)
         -> VoidResult override {
-        if (numItems != 1 || !callback)
+        if (!outStream || numItems != 1 || !callback)
             return ErrorCode::InvalidArg;
         if (!_password.empty())
             return ErrorCode::NotImplemented;
 
-        std::vector<Byte> data;
-        for (UInt32 i = 0; i < numItems; i++) {
-            Int32 newData = 1, newProps = 1;
-            UInt32 idx = 0;
-            Z7_TRY(callback->getUpdateItemInfo(i, &newData, &newProps, &idx));
-            std::unique_ptr<io::SequentialReader> inStream;
-            Z7_TRY(callback->getStream(i, &inStream));
-            if (!inStream)
-                continue;
-            Byte buf[65536];
-            for (;;) {
-                auto r = inStream->read(buf, sizeof(buf));
-                if (!r)
-                    return r.error();
-                SizeT n = r.value();
-                if (n == 0)
-                    break;
-                data.insert(data.end(), buf, buf + n);
-            }
-        }
+        Int32 newData = 1, newProps = 1;
+        UInt32 index = 0;
+        Z7_TRY(callback->getUpdateItemInfo(0, &newData, &newProps, &index));
+        std::unique_ptr<io::SequentialReader> inStream;
+        Z7_TRY(callback->getStream(0, &inStream));
+        if (!inStream)
+            return ErrorCode::InvalidArg;
 
         CrcGenerateTable();
         Crc64GenerateTable();
@@ -129,25 +115,21 @@ class XzWriter : public ArchiveWriter {
         props.lzma2Props.numTotalThreads = 1;
         props.blockSize = XZ_PROPS_BLOCK_SIZE_SOLID;
         props.checkId = XZ_CHECK_CRC64;
-        props.forceWriteSizesInHeader = 1;
         Lzma2EncProps_Normalize(&props.lzma2Props);
 
-        lib7z::io::MemoryReader mr(data.data(), data.size());
         CSeqInStreamAdapter inAdapter;
         CSeqOutStreamAdapter outAdapter;
-        InitSeqInStream(&inAdapter, &mr);
+        InitSeqInStream(&inAdapter, inStream.get());
         InitSeqOutStream(&outAdapter, outStream.get());
 
         CProgressAdapter progress{{CProgressAdapter::report}, callback};
         SRes sres = Xz_Encode(&outAdapter.vt, &inAdapter.vt, &props, &progress.vt);
-        if (sres == SZ_ERROR_PROGRESS)
-            return ErrorCode::ProgressAbort;
         if (sres != SZ_OK)
-            return ErrorCode::DataError;
+            return fromSRes(sres);
+        if (!callback->onProgress(&inAdapter.processed, &outAdapter.processed))
+            return ErrorCode::ProgressAbort;
 
-        if (callback)
-            Z7_TRY(callback->setOperationResult(0));
-        return {};
+        return callback->setOperationResult(0);
     }
 };
 

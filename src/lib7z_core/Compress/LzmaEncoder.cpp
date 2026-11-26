@@ -159,7 +159,7 @@ class LzmaEncoder : public ICoder {
         return {};
     }
 
-    auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64> /*inSize*/,
+    auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64> inSize,
               std::optional<UInt64> /*outSize*/, IProgress* progress) -> VoidResult override {
         CSeqInStreamAdapter inAdapter;
         InitSeqInStream(&inAdapter, &inStream);
@@ -174,6 +174,8 @@ class LzmaEncoder : public ICoder {
             cProgress = &progAdapter.vt;
         }
 
+        if (inSize)
+            LzmaEnc_SetDataSize(_enc, *inSize);
         SRes res = LzmaEnc_Encode(_enc, &outAdapter.vt, &inAdapter.vt, cProgress, &g_AlignedAlloc, &g_BigAlloc);
         if (res != SZ_OK)
             return fromSRes(res);

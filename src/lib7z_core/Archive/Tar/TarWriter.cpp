@@ -3,6 +3,8 @@
 #include "lib7z/core/ArchiveRegistry.h"
 
 #include "../HandlerUtil.h"
+#include "../WriterStream.h"
+#include "TarLayout.h"
 
 #include <cstring>
 
@@ -21,29 +23,12 @@ static void oct(char* d, int n, UInt64 v) {
 static void fillHeader(Byte h[512], const char* name, UInt64 size, Byte typeFlag, const FileTime* mtime = nullptr) {
     std::memset(h, 0, 512);
 
-    // Split long names: ustar prefix for paths > 100 chars
-    SizeT nl = std::strlen(name);
-    const char* storeName = name;
-    char prefix[156] = {};
-    if (nl > 100) {
-        // Find last '/' within the first 155 chars for prefix
-        SizeT slashPos = 0;
-        for (SizeT i = 0; i < nl && i < 155; i++) {
-            if (name[i] == '/')
-                slashPos = i;
-        }
-        if (slashPos > 0 && slashPos < 155 && (nl - slashPos - 1) <= 100) {
-            std::memcpy(prefix, name, slashPos);
-            storeName = name + slashPos + 1;
-            nl = std::strlen(storeName);
-        } else {
-            // Name too long for ustar — truncate to 100 chars
-            nl = 99;
-        }
-    }
-    if (nl > 99)
-        nl = 99;
-    std::memcpy(h, storeName, nl);
+    const std::string_view path(name);
+    const auto split = tarNameSplit(path);
+    const auto shortName = split == std::string_view::npos ? path : path.substr(split + 1);
+    std::memcpy(h, shortName.data(), std::min<SizeT>(100, shortName.size()));
+    if (split != std::string_view::npos)
+        std::memcpy(h + 345, path.data(), split);
 
     // mode (100-107)
     oct((char*)h + 100, 8, 0644);
@@ -51,7 +36,13 @@ static void fillHeader(Byte h[512], const char* name, UInt64 size, Byte typeFlag
     oct((char*)h + 108, 8, 0);
     oct((char*)h + 116, 8, 0);
     // size (124-135)
-    oct((char*)h + 124, 12, size);
+    if (size < (UInt64{1} << 33)) {
+        oct((char*)h + 124, 12, size);
+    } else {
+        h[124] = 0x80;
+        for (unsigned i = 0; i < 8; ++i)
+            h[135 - i] = static_cast<Byte>(size >> (8 * i));
+    }
     // mtime (136-147)
     UInt64 ts = 0;
     if (mtime && mtime->year >= 1970) {
@@ -80,10 +71,6 @@ static void fillHeader(Byte h[512], const char* name, UInt64 size, Byte typeFlag
     std::memcpy(h + 257, "ustar", 6);
     h[263] = '0';
     h[264] = '0';
-
-    // prefix (345-499)
-    if (prefix[0])
-        std::memcpy(h + 345, prefix, 155);
 
     // checksum (148-155)
     UInt32 sum = 0;
@@ -134,6 +121,7 @@ class TarWriter : public ArchiveWriter {
         constexpr SizeT kBufferSize = 1 << 20;
         std::unique_ptr<Byte[]> buffer;
         Byte hdr[512], zero[512] = {};
+        UInt64 processed = 0;
         for (UInt32 i = 0; i < numItems; i++) {
             Int32 nd = 1, np = 1;
             UInt32 ia = 0;
@@ -163,96 +151,57 @@ class TarWriter : public ArchiveWriter {
 
             const bool isDir = !in;
             UInt64 size = 0;
-            bool sizeKnown = isDir;
-            // Unknown-length streams retain fixed blocks: growing the block list
-            // never reallocates or copies the payload already read.
-            std::vector<std::unique_ptr<Byte[]>> blocks;
+            TemporaryStream spool;
             if (in) {
                 auto result = cb->getArchiveSize(i, &size);
-                sizeKnown = result.has_value();
-                if (!result && result.error() != ErrorCode::NotImplemented)
-                    return result.error();
-                if (!sizeKnown) {
-                    size = 0;
-                    bool eof = false;
-                    while (!eof) {
-                        auto block = std::unique_ptr<Byte[]>(new Byte[kBufferSize]);
-                        SizeT used = 0;
-                        while (used < kBufferSize) {
-                            auto r = in->read(block.get() + used, kBufferSize - used);
-                            if (!r)
-                                return r.error();
-                            if (r.value() == 0) {
-                                eof = true;
-                                break;
-                            }
-                            used += r.value();
-                        }
-                        if (used != 0) {
-                            size += used;
-                            blocks.push_back(std::move(block));
-                        }
-                    }
+                if (!result) {
+                    if (result.error() != ErrorCode::NotImplemented)
+                        return result.error();
+                    Z7_TRY(spool.open());
+                    CountedOutput staged(spool.output());
+                    Z7_TRY(copyStream(*in, staged, cb, false));
+                    size = staged.size();
+                    Z7_TRY(spool.rewind());
                 }
             }
 
-            // Determine typeflag
-            Byte typeFlag = isDir ? '5' : '0';
-
-            // GNU long name for paths > 100 chars that can't use ustar prefix
-            SizeT nl = name.size();
-            bool needsLongName = (nl > 100);
-            if (nl > 100 && nl <= 256) {
-                // Check if ustar prefix can handle it
-                SizeT slashPos = std::string::npos;
-                for (SizeT p = 0; p < nl && p < 155; p++)
-                    if (name[p] == '/')
-                        slashPos = p;
-                if (slashPos != std::string::npos && slashPos < 155 && (nl - slashPos - 1) <= 100)
-                    needsLongName = false;
-            }
-
-            if (needsLongName) {
+            const Byte typeFlag = isDir ? '5' : '0';
+            if (tarNeedsLongName(name))
                 Z7_TRY(writeGnuLongName(out.get(), name.c_str(), 'L'));
-            }
 
             fillHeader(hdr, name.c_str(), size, typeFlag, hasMtime ? &mtime : nullptr);
             Z7_TRY(out->writeExact(hdr, 512));
 
             UInt64 remaining = size;
-            if (in && sizeKnown) {
-                if (remaining != 0 && !buffer)
+            if (in) {
+                auto& source = spool.input().isOpen() ? static_cast<io::SequentialReader&>(spool.input()) : *in;
+                if (remaining && !buffer)
                     buffer.reset(new Byte[kBufferSize]);
-                while (remaining != 0) {
+                while (remaining) {
                     const auto toRead = static_cast<SizeT>(std::min<UInt64>(remaining, kBufferSize));
-                    auto r = in->read(buffer.get(), toRead);
-                    if (!r)
-                        return r.error();
-                    if (r.value() == 0)
+                    auto result = source.read(buffer.get(), toRead);
+                    if (!result)
+                        return result.error();
+                    if (!*result)
                         return ErrorCode::UnexpectedEnd;
-                    Z7_TRY(out->writeExact(buffer.get(), r.value()));
-                    remaining -= r.value();
+                    Z7_TRY(out->writeExact(buffer.get(), *result));
+                    remaining -= *result;
+                    processed += *result;
+                    if (!cb->onProgress(&processed, nullptr))
+                        return ErrorCode::ProgressAbort;
                 }
-                // A changed input length must not silently produce a truncated archive.
                 Byte extra;
-                auto r = in->read(&extra, 1);
-                if (!r)
-                    return r.error();
-                if (r.value() != 0)
+                auto result = source.read(&extra, 1);
+                if (!result)
+                    return result.error();
+                if (*result)
                     return ErrorCode::DataError;
-            } else {
-                for (const auto& block : blocks) {
-                    const auto count = static_cast<SizeT>(std::min<UInt64>(remaining, kBufferSize));
-                    Z7_TRY(out->writeExact(block.get(), count));
-                    remaining -= count;
-                }
             }
-            const SizeT pad = static_cast<SizeT>((512 - (size & 511)) & 511);
+            const SizeT pad = tarPadding(size);
             if (pad != 0)
                 Z7_TRY(out->writeExact(zero, pad));
 
-            if (cb)
-                Z7_TRY(cb->setOperationResult(0));
+            Z7_TRY(cb->setOperationResult(0));
         }
         // End-of-archive marker (two zero blocks)
         Z7_TRY(out->writeExact(zero, 512));

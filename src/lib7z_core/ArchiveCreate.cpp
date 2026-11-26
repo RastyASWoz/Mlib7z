@@ -3,6 +3,7 @@
 #include "lib7z/mlib7z.hpp"
 #include "lib7z/time/FileTime.h"
 
+#include "Archive/Tar/TarLayout.h"
 #include "Progress.h"
 
 #include <algorithm>
@@ -37,52 +38,145 @@ struct InputFile {
     uint64_t size = 0;
 };
 
+struct CreateProgress {
+    detail::ProgressState state;
+    std::atomic<uint64_t> read{0};
+    std::atomic<bool> cancelled{false};
+    uint64_t written = 0;
+
+    explicit CreateProgress(const ProgressCallback& callback) : state(callback) {}
+};
+
 class ProgressInput : public lib7z::io::SequentialReader {
     lib7z::io::FileInStream _file;
-    std::shared_ptr<detail::ProgressState> _progress;
+    std::shared_ptr<CreateProgress> _progress;
 
   public:
-    explicit ProgressInput(std::shared_ptr<detail::ProgressState> progress) : _progress(std::move(progress)) {}
+    explicit ProgressInput(std::shared_ptr<CreateProgress> progress) : _progress(std::move(progress)) {}
 
     auto open(const fs::path& path) -> VoidResult { return _file.open(path.u8string().c_str()); }
 
     auto read(lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
-        Z7_TRY(_progress->report());
+        if (_progress->cancelled)
+            return ErrorCode::ProgressAbort;
         auto result = _file.read(data, std::min(size, lib7z::SizeT{64 * 1024}));
         if (!result)
             return result.error();
-        if (*result)
-            Z7_TRY(_progress->advance(*result));
+        _progress->read += *result;
         return *result;
     }
 };
 
+class ProgressOutput : public lib7z::io::RandomAccessWriter {
+    lib7z::io::RandomAccessWriter& _out;
+    CreateProgress& _progress;
+    uint64_t _position = 0;
+
+  public:
+    ProgressOutput(lib7z::io::RandomAccessWriter& output, CreateProgress& progress)
+        : _out(output), _progress(progress) {}
+
+    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
+        auto result = _out.write(data, size);
+        if (!result)
+            return result.error();
+        _position += *result;
+        _progress.written = std::max(_progress.written, _position);
+        return *result;
+    }
+    auto seek(lib7z::Int64 offset, lib7z::io::SeekOrigin origin) -> Result<lib7z::UInt64> override {
+        auto position = _out.seek(offset, origin);
+        if (position)
+            _position = *position;
+        return position;
+    }
+    auto setSize(lib7z::UInt64 size) -> VoidResult override { return _out.setSize(size); }
+    auto flush() -> VoidResult override { return _out.flush(); }
+};
+
 class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
     const std::vector<InputFile>& _files;
-    std::shared_ptr<detail::ProgressState> _progress;
-    bool _pending = false;
+    std::shared_ptr<CreateProgress> _progress;
+    std::vector<uint64_t> _ends;
+    uint64_t _offset;
+    bool _finalOutput, _countItems;
 
-    auto completeItem() -> VoidResult {
-        if (_pending) {
-            ++_progress->info.completedItems;
-            _pending = false;
-            return _progress->report();
+    auto updateTotals(const lib7z::UInt64* input, const lib7z::UInt64* output) -> void {
+        auto& info = _progress->state.info;
+        if (input && *input != lib7z::UInt64(-1)) {
+            const auto processed = std::min<uint64_t>(*input, info.phaseBytesExpected);
+            info.totalBytesProcessed = std::max(info.totalBytesProcessed, _offset + processed);
+            if (info.phase == ProgressPhase::Encoding)
+                info.totalBytesEncoded = std::max(info.totalBytesEncoded, processed);
         }
-        return {};
+        if (output && *output != lib7z::UInt64(-1))
+            info.totalBytesCompressed = std::max<uint64_t>(info.totalBytesCompressed, *output);
+    }
+
+    auto updateItem(size_t index, uint64_t processed) -> void {
+        auto& info = _progress->state.info;
+        const auto& file = _files[index];
+        info.currentItem = file.name;
+        info.currentItemBytes = std::min(processed, file.size);
+        info.currentItemTotalBytes = file.size;
     }
 
   public:
-    CreateCallback(const std::vector<InputFile>& files, const ProgressCallback& callback)
-        : _files(files), _progress(std::make_shared<detail::ProgressState>(callback)) {
-        _progress->info.totalItems = files.size();
-        for (const auto& file : files)
-            _progress->info.totalBytesExpected += file.size;
+    CreateCallback(const std::vector<InputFile>& files, std::shared_ptr<CreateProgress> progress, ProgressPhase phase,
+                   uint64_t offset, bool finalOutput)
+        : _files(files),
+          _progress(std::move(progress)),
+          _offset(offset),
+          _finalOutput(finalOutput),
+          _countItems(_progress->state.info.phase != ProgressPhase::Packing) {
+        uint64_t total = 0;
+        _ends.reserve(files.size());
+        for (const auto& file : files) {
+            total += file.size;
+            _ends.push_back(total);
+        }
+        auto& info = _progress->state.info;
+        info.phase = phase;
+        info.phaseBytesExpected = total;
+        info.phaseBytesWritten = 0;
+        _progress->written = 0;
+        info.currentItem = files.front().name;
+        info.currentItemBytes = 0;
+        info.currentItemTotalBytes = files.front().size;
     }
 
-    auto progressError() const -> ErrorCode { return _progress->error(); }
+    auto report() -> VoidResult {
+        auto& info = _progress->state.info;
+        info.totalBytesRead = _progress->read;
+        info.phaseBytesWritten = _progress->written;
+        if (_finalOutput)
+            info.totalBytesWritten = _progress->written;
+        auto result = _progress->state.report();
+        if (!result)
+            _progress->cancelled = true;
+        return result;
+    }
 
-    auto onProgress(const lib7z::UInt64*, const lib7z::UInt64*) -> bool override {
-        return _progress->report().has_value();
+    auto onProgress(const lib7z::UInt64* input, const lib7z::UInt64* output) -> bool override {
+        updateTotals(input, output);
+        if (input && *input != lib7z::UInt64(-1)) {
+            auto& info = _progress->state.info;
+            const auto processed = info.totalBytesProcessed - _offset;
+            const auto end = std::upper_bound(_ends.begin(), _ends.end(), processed);
+            const auto index = std::min(static_cast<size_t>(end - _ends.begin()), _files.size() - 1);
+            updateItem(index, processed - (index ? _ends[index - 1] : 0));
+            if (_countItems)
+                info.completedItems = index;
+        }
+        return report().has_value();
+    }
+
+    auto onItemProgress(lib7z::UInt32 index, lib7z::UInt64 itemBytes, lib7z::UInt32 completedItems, lib7z::UInt64 input,
+                        lib7z::UInt64 output) -> bool override {
+        updateTotals(&input, &output);
+        updateItem(index, itemBytes);
+        _progress->state.info.completedItems = completedItems;
+        return report().has_value();
     }
 
     auto getUpdateItemInfo(lib7z::UInt32 index, lib7z::Int32* newData, lib7z::Int32* newProps, lib7z::UInt32* oldIndex)
@@ -98,13 +192,6 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
         input->reset();
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
-        // Some writers buffer all inputs and report one archive-level result.
-        Z7_TRY(completeItem());
-        _progress->info.currentItem = _files[index].name;
-        _progress->info.currentItemBytes = 0;
-        _progress->info.currentItemTotalBytes = _files[index].size;
-        _pending = true;
-        Z7_TRY(_progress->report());
         auto stream = std::make_unique<ProgressInput>(_progress);
         Z7_TRY(stream->open(_files[index].path));
         *input = std::move(stream);
@@ -115,6 +202,13 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
         *name = _files[index].name;
+        return {};
+    }
+
+    auto getArchiveSize(lib7z::UInt32 index, lib7z::UInt64* size) -> VoidResult override {
+        if (index >= _files.size())
+            return ErrorCode::InvalidArg;
+        *size = _files[index].size;
         return {};
     }
 
@@ -159,11 +253,9 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
     }
 
     auto setOperationResult(lib7z::Int32 result) -> VoidResult override {
-        if (progressError() != ErrorCode::Ok)
-            return progressError();
         if (result != 0)
             return ErrorCode::DataError;
-        return completeItem();
+        return report();
     }
 };
 
@@ -211,87 +303,121 @@ auto moveFileReplace(const fs::path& src, const fs::path& dst) -> VoidResult {
     return {};
 }
 
-class SplittingState {
+class SplittingOutput : public lib7z::io::RandomAccessWriter {
     fs::path _directory;
     std::string _prefix;
     uint64_t _volumeSize;
     TemporaryArchive& _temps;
-    std::unique_ptr<lib7z::io::FileOutStream> _current;
-    uint64_t _currentBytes = 0;
-    size_t _partIndex = 0;
+    lib7z::io::FileOutStream _current;
+    uint64_t _position = 0, _length = 0;
 
     auto openNextVolume() -> VoidResult {
-        if (_current) {
-            Z7_TRY(_current->flush());
-            _current->close();
-            _current.reset();
+        if (_current.isOpen()) {
+            Z7_TRY(_current.flush());
+            _current.close();
         }
-        ++_partIndex;
-        auto stream = std::make_unique<lib7z::io::FileOutStream>();
-        const auto partPath = _directory / (_prefix + "." + partSuffix(_partIndex) + ".tmp");
-        auto created = stream->createNew(partPath.u8string().c_str());
-        if (!created)
-            return created.error();
+        const auto partPath = _directory / (_prefix + "." + partSuffix(_temps.paths.size() + 1) + ".tmp");
+        Z7_TRY(_current.createNew(partPath.u8string().c_str()));
         _temps.paths.push_back(partPath);
         _temps.owned = true;
-        _current = std::move(stream);
-        _currentBytes = 0;
         return {};
     }
 
   public:
-    SplittingState(fs::path directory, std::string prefix, uint64_t volumeSize, TemporaryArchive& temps)
+    SplittingOutput(fs::path directory, std::string prefix, uint64_t volumeSize, TemporaryArchive& temps)
         : _directory(std::move(directory)), _prefix(std::move(prefix)), _volumeSize(volumeSize), _temps(temps) {}
 
-    ~SplittingState() {
-        if (_current)
-            _current->close();
-    }
-
-    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> {
+    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
         lib7z::SizeT written = 0;
         while (written < size) {
-            if (!_current || _currentBytes >= _volumeSize)
+            const auto part = _position / _volumeSize;
+            const auto offset = _position % _volumeSize;
+            const auto room = static_cast<lib7z::SizeT>(std::min<uint64_t>(_volumeSize - offset, size - written));
+            if (part == _temps.paths.size())
                 Z7_TRY(openNextVolume());
-            const auto room = static_cast<lib7z::SizeT>(
-                std::min<uint64_t>(_volumeSize - _currentBytes, size - written));
-            auto result = _current->write(data + written, room);
-            if (!result)
-                return result.error();
-            if (*result == 0)
-                return ErrorCode::WriteError;
-            written += *result;
-            _currentBytes += *result;
+
+            if (_position == _length) {
+                Z7_TRY(_current.writeExact(data + written, room));
+            } else if (part + 1 == _temps.paths.size()) {
+                auto position = _current.seek(static_cast<lib7z::Int64>(offset), lib7z::io::SeekOrigin::Set);
+                if (!position)
+                    return position.error();
+                Z7_TRY(_current.writeExact(data + written, room));
+                const auto end = std::max(_length - part * _volumeSize, offset + room);
+                position = _current.seek(static_cast<lib7z::Int64>(end), lib7z::io::SeekOrigin::Set);
+                if (!position)
+                    return position.error();
+            } else {
+                lib7z::io::FileOutStream previous;
+                Z7_TRY(previous.openExisting(_temps.paths[part].u8string().c_str()));
+                auto position = previous.seek(static_cast<lib7z::Int64>(offset), lib7z::io::SeekOrigin::Set);
+                if (!position)
+                    return position.error();
+                Z7_TRY(previous.writeExact(data + written, room));
+            }
+            written += room;
+            _position += room;
+            _length = std::max(_length, _position);
         }
         return written;
     }
 
-    auto flush() -> VoidResult { return _current ? _current->flush() : VoidResult{}; }
+    auto seek(lib7z::Int64 offset, lib7z::io::SeekOrigin origin) -> Result<lib7z::UInt64> override {
+        using lib7z::io::SeekOrigin;
+        const uint64_t base = origin == SeekOrigin::Set ? 0 : origin == SeekOrigin::Cur ? _position : _length;
+        const uint64_t position = base + static_cast<uint64_t>(offset);
+        if (position > _length)
+            return ErrorCode::InvalidArg;
+        return _position = position;
+    }
+
+    auto setSize(lib7z::UInt64 size) -> VoidResult override {
+        return size == _length ? VoidResult{} : VoidResult{ErrorCode::NotImplemented};
+    }
 
     auto finalize() -> VoidResult {
         if (_temps.paths.empty())
             Z7_TRY(openNextVolume());
-        if (_current) {
-            Z7_TRY(_current->flush());
-            _current->close();
-            _current.reset();
-        }
+        Z7_TRY(_current.flush());
+        _current.close();
         return {};
     }
 };
 
-class SplittingFileOutStream : public lib7z::io::SequentialWriter {
-    std::shared_ptr<SplittingState> _state;
+auto temporaryPrefix() -> std::string {
+    static std::atomic<lib7z::UInt64> sequence{0};
+    std::random_device random;
+    return ".mlib7z-create-" + std::to_string(random()) + "-" + std::to_string(sequence.fetch_add(1));
+}
 
-  public:
-    explicit SplittingFileOutStream(std::shared_ptr<SplittingState> state) : _state(std::move(state)) {}
-
-    auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
-        return _state->write(data, size);
+auto createTemporaryOutput(const fs::path& directory, TemporaryArchive& temporary, lib7z::io::FileOutStream& output)
+    -> VoidResult {
+    for (unsigned attempt = 0; attempt < 32; ++attempt) {
+        auto path = directory / (temporaryPrefix() + ".tmp");
+        auto created = output.createNew(path.u8string().c_str());
+        if (created) {
+            temporary.paths.push_back(std::move(path));
+            temporary.owned = true;
+            return {};
+        }
+        if (!fs::exists(path))
+            return created.error();
     }
+    return ErrorCode::WriteError;
+}
 
-    auto flush() -> VoidResult override { return _state->flush(); }
-};
+auto writeArchive(lib7z::archive::ArchiveWriter& writer, lib7z::io::RandomAccessWriter& output,
+                  const std::vector<InputFile>& files, const std::shared_ptr<CreateProgress>& progress,
+                  ProgressPhase phase, uint64_t offset, bool finalOutput) -> VoidResult {
+    CreateCallback callback(files, progress, phase, offset, finalOutput);
+    Z7_TRY(callback.report());
+    auto result = writer.updateItems(std::make_unique<ProgressOutput>(output, *progress),
+                                     static_cast<lib7z::UInt32>(files.size()), &callback);
+    if (progress->state.error() != ErrorCode::Ok)
+        return progress->state.error();
+    Z7_TRY(result);
+    return callback.report();
+}
 
 auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& paths, const CreateOptions& options)
     -> VoidResult {
@@ -301,12 +427,26 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
     TemporaryArchive temporary;
     auto& registry = lib7z::core::ArchiveRegistry::instance();
     std::unique_ptr<lib7z::archive::ArchiveWriter> writer;
-    if (!options.format.empty()) {
-        auto format = lower(options.format);
-        if (format == "gz")
+    auto format = lower(options.format);
+    if (format.empty()) {
+        const auto name = lower(archivePath.filename().u8string());
+        for (const auto suffix : {"tar.gz", "tar.bz2", "tar.xz"}) {
+            const std::string extension = std::string(".") + suffix;
+            if (name.size() >= extension.size() &&
+                name.compare(name.size() - extension.size(), extension.size(), extension) == 0) {
+                format = suffix;
+                break;
+            }
+        }
+    }
+    const bool wrapTar = format == "tar.gz" || format == "tar.bz2" || format == "tar.xz";
+    if (!format.empty()) {
+        if (format == "gz" || format == "tar.gz")
             format = "gzip";
-        if (format == "bz2")
+        if (format == "bz2" || format == "tar.bz2")
             format = "bzip2";
+        if (format == "tar.xz")
+            format = "xz";
         if (!commonFormat(format))
             return ErrorCode::Unsupported;
         for (size_t i = 0; i < registry.formatCount(); ++i) {
@@ -321,8 +461,10 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
         if (!extension.empty())
             extension.erase(0, 1);
         const auto* entry = registry.findWriterByExtension(extension);
-        if (entry && entry->createWriter && commonFormat(lower(entry->info.name)))
+        if (entry && entry->createWriter && commonFormat(lower(entry->info.name))) {
             writer = entry->createWriter();
+            format = lower(entry->info.name);
+        }
     }
     if (!writer)
         return ErrorCode::Unsupported;
@@ -393,56 +535,70 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
         names.emplace_back("encryption");
         values.emplace_back(*options.encryptionMethod);
     }
+    if (options.solidBlockSize && format == "7z") {
+        names.emplace_back("solidBlockSize");
+        values.emplace_back(*options.solidBlockSize);
+    }
+    if (options.threads && (format == "7z" || format == "zip")) {
+        names.emplace_back("threads");
+        values.emplace_back(options.threads);
+    }
+    if (options.dictionarySize && format == "7z") {
+        names.emplace_back("dictionarySize");
+        values.emplace_back(options.dictionarySize);
+    }
     Z7_TRY(writer->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
 
-    static std::atomic<lib7z::UInt64> sequence{0};
-    std::random_device random;
-    CreateCallback callback(files, options.onProgress);
+    auto progress = std::make_shared<CreateProgress>(options.onProgress);
+    auto& info = progress->state.info;
+    info.totalItems = files.size();
+    uint64_t sourceSize = 0, tarSize = wrapTar ? 1024 : 0;
+    for (const auto& file : files) {
+        sourceSize += file.size;
+        if (wrapTar)
+            tarSize += lib7z::archive::tarEntrySize(file.name, file.size);
+    }
+    info.totalBytesExpected = sourceSize + tarSize;
 
+    TemporaryArchive tarFile;
+    if (wrapTar) {
+        auto tar = registry.createWriter("Tar");
+        if (!tar)
+            return ErrorCode::Unsupported;
+        lib7z::io::FileOutStream intermediate;
+        Z7_TRY(createTemporaryOutput(target.parent_path(), tarFile, intermediate));
+        Z7_TRY(writeArchive(*tar, intermediate, files, progress, ProgressPhase::Packing, 0, false));
+        Z7_TRY(intermediate.flush());
+        intermediate.close();
+        info.completedItems = info.totalItems;
+        files = {{tarFile.paths.front(), target.stem().u8string(), progress->written}};
+    }
+
+    const auto phase = format == "tar" ? ProgressPhase::Packing : ProgressPhase::Encoding;
+    const uint64_t offset = wrapTar ? sourceSize : 0;
     if (options.volumeSize > 0) {
-        const auto prefix = ".mlib7z-create-" + std::to_string(random()) + "-" +
-                            std::to_string(sequence.fetch_add(1));
-        auto state = std::make_shared<SplittingState>(target.parent_path(), prefix, options.volumeSize, temporary);
-        auto output = std::make_unique<SplittingFileOutStream>(state);
-        auto result = writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback);
-        if (callback.progressError() != ErrorCode::Ok)
-            return callback.progressError();
-        Z7_TRY(result);
-        writer.reset();
-        Z7_TRY(state->finalize());
-        state.reset();
+        SplittingOutput output(target.parent_path(), temporaryPrefix(), options.volumeSize, temporary);
+        Z7_TRY(writeArchive(*writer, output, files, progress, phase, offset, true));
+        Z7_TRY(output.finalize());
         for (size_t i = 0; i < temporary.paths.size(); ++i) {
             const auto dest = fs::u8path(target.u8string() + "." + partSuffix(i + 1));
             Z7_TRY(moveFileReplace(temporary.paths[i], dest));
             temporary.paths[i].clear();
         }
-        temporary.owned = false;
-        return {};
+    } else {
+        lib7z::io::FileOutStream output;
+        Z7_TRY(createTemporaryOutput(target.parent_path(), temporary, output));
+        Z7_TRY(writeArchive(*writer, output, files, progress, phase, offset, true));
+        Z7_TRY(output.flush());
+        output.close();
+        Z7_TRY(moveFileReplace(temporary.paths.front(), target));
     }
-
-    auto output = std::make_unique<lib7z::io::FileOutStream>();
-    for (unsigned attempt = 0; attempt < 32; ++attempt) {
-        auto tempPath = target.parent_path() / (".mlib7z-create-" + std::to_string(random()) + "-" +
-                                                 std::to_string(sequence.fetch_add(1)) + ".tmp");
-        auto created = output->createNew(tempPath.u8string().c_str());
-        if (created) {
-            temporary.paths.push_back(std::move(tempPath));
-            temporary.owned = true;
-            break;
-        }
-        if (!fs::exists(tempPath))
-            return created.error();
-    }
-    if (!temporary.owned)
-        return ErrorCode::WriteError;
-    // Writers own the output and item streams until updateItems/destruction completes.
-    auto result = writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback);
-    if (callback.progressError() != ErrorCode::Ok)
-        return callback.progressError();
-    Z7_TRY(result);
-    writer.reset();
-    Z7_TRY(moveFileReplace(temporary.paths.front(), target));
     temporary.owned = false;
+    info.phase = ProgressPhase::Completed;
+    info.totalBytesProcessed = info.totalBytesExpected;
+    info.currentItemBytes = info.currentItemTotalBytes;
+    info.completedItems = info.totalItems;
+    (void)progress->state.report();
     return {};
 }
 } // namespace

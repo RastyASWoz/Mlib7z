@@ -59,6 +59,7 @@ class FileWriter {
     auto close() -> void;
     auto write(const Byte* data, SizeT size) -> Result<SizeT>;
     auto writeFull(const Byte* data, SizeT size) -> VoidResult;
+    auto seek(Int64 offset, SeekOrigin origin) -> Result<UInt64>;
     auto setEndOfFile() -> VoidResult;
     auto setLength(UInt64 length) -> VoidResult;
     auto preallocate(UInt64 length) -> VoidResult;

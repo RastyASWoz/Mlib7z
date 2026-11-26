@@ -50,6 +50,56 @@ DWORD toWin32Disposition(CreateDisposition cd) {
 }
 #endif
 
+#ifdef _WIN32
+using FileHandle = HANDLE;
+#else
+using FileHandle = int;
+#endif
+
+auto seekFile(FileHandle file, Int64 offset, SeekOrigin origin) -> Result<UInt64> {
+#ifdef _WIN32
+    DWORD moveMethod;
+    switch (origin) {
+    case SeekOrigin::Set:
+        moveMethod = FILE_BEGIN;
+        break;
+    case SeekOrigin::Cur:
+        moveMethod = FILE_CURRENT;
+        break;
+    case SeekOrigin::End:
+        moveMethod = FILE_END;
+        break;
+    default:
+        return ErrorCode::InvalidArg;
+    }
+    LARGE_INTEGER li;
+    li.QuadPart = offset;
+    LARGE_INTEGER newPos;
+    if (!SetFilePointerEx(file, li, &newPos, moveMethod))
+        return ErrorCode::Fail;
+    return static_cast<UInt64>(newPos.QuadPart);
+#else
+    int whence;
+    switch (origin) {
+    case SeekOrigin::Set:
+        whence = SEEK_SET;
+        break;
+    case SeekOrigin::Cur:
+        whence = SEEK_CUR;
+        break;
+    case SeekOrigin::End:
+        whence = SEEK_END;
+        break;
+    default:
+        return ErrorCode::InvalidArg;
+    }
+    off_t res = lseek(file, offset, whence);
+    if (res == (off_t)-1)
+        return ErrorCode::Fail;
+    return static_cast<UInt64>(res);
+#endif
+}
+
 } // anonymous namespace
 
 // ====================================================================
@@ -189,47 +239,10 @@ auto FileReader::readFull(Byte* buffer, SizeT size) -> VoidResult {
 auto FileReader::seek(Int64 offset, SeekOrigin origin) -> Result<UInt64> {
     if (!_impl->isOpen())
         return ErrorCode::InvalidArg;
-
 #ifdef _WIN32
-    DWORD moveMethod;
-    switch (origin) {
-    case SeekOrigin::Set:
-        moveMethod = FILE_BEGIN;
-        break;
-    case SeekOrigin::Cur:
-        moveMethod = FILE_CURRENT;
-        break;
-    case SeekOrigin::End:
-        moveMethod = FILE_END;
-        break;
-    default:
-        return ErrorCode::InvalidArg;
-    }
-    LARGE_INTEGER li;
-    li.QuadPart = offset;
-    LARGE_INTEGER newPos;
-    if (!SetFilePointerEx(_impl->handle, li, &newPos, moveMethod))
-        return ErrorCode::Fail;
-    return static_cast<UInt64>(newPos.QuadPart);
+    return seekFile(_impl->handle, offset, origin);
 #else
-    int whence;
-    switch (origin) {
-    case SeekOrigin::Set:
-        whence = SEEK_SET;
-        break;
-    case SeekOrigin::Cur:
-        whence = SEEK_CUR;
-        break;
-    case SeekOrigin::End:
-        whence = SEEK_END;
-        break;
-    default:
-        return ErrorCode::InvalidArg;
-    }
-    off_t res = lseek(_impl->fd, offset, whence);
-    if (res == (off_t)-1)
-        return ErrorCode::Fail;
-    return static_cast<UInt64>(res);
+    return seekFile(_impl->fd, offset, origin);
 #endif
 }
 
@@ -411,6 +424,16 @@ auto FileWriter::writeFull(const Byte* data, SizeT size) -> VoidResult {
         offset += n;
     }
     return {};
+}
+
+auto FileWriter::seek(Int64 offset, SeekOrigin origin) -> Result<UInt64> {
+    if (!_impl->isOpen())
+        return ErrorCode::InvalidArg;
+#ifdef _WIN32
+    return seekFile(_impl->handle, offset, origin);
+#else
+    return seekFile(_impl->fd, offset, origin);
+#endif
 }
 
 auto FileWriter::setEndOfFile() -> VoidResult {

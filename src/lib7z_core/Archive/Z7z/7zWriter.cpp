@@ -472,6 +472,14 @@ class Z7zWriterImpl : public ArchiveWriter {
                                           _dictionarySize});
                 Z7_TRY(encoder->setProperties(properties.data(), properties.size()));
                 Z7_TRY(encoder->code(source, target, expected, {}, &progress));
+                // Ensure SolidInput finalizes the last file's CRC and entry record
+                // even when an encoder stops immediately at the hinted input size.
+                Byte eofProbe = 0;
+                auto tail = source.read(&eofProbe, 1);
+                if (!tail)
+                    return tail.error();
+                if (*tail != 0)
+                    return ErrorCode::DataError;
                 io::MemoryWriter encodedProperties;
                 Z7_TRY(encoder->writeCoderProperties(encodedProperties));
                 pack.properties = encodedProperties.takeBuffer();

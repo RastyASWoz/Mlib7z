@@ -328,6 +328,10 @@ class Z7zWriterImpl : public ArchiveWriter {
                     method = 0x21;
                 else if (value == "lzma")
                     method = 0x30101;
+                else if (value == "ppmd")
+                    method = 0x30401;
+                else if (value == "bzip2")
+                    method = 0x40202;
                 else
                     return ErrorCode::Unsupported;
                 continue;
@@ -455,6 +459,7 @@ class Z7zWriterImpl : public ArchiveWriter {
                 if (!encoder)
                     return ErrorCode::Unsupported;
                 std::vector<codec::CoderProperty> properties{{codec::CoderPropID::Level, UInt32(_level)}};
+                const bool lzma = pack.method == 0x21 || pack.method == 0x30101;
                 if (pack.method == 0x21)
                     properties.push_back({codec::CoderPropID::NumThreads,
                                           _threads ? _threads : std::max(1u, std::thread::hardware_concurrency())});
@@ -462,8 +467,9 @@ class Z7zWriterImpl : public ArchiveWriter {
                     properties.push_back({codec::CoderPropID::NumThreads, std::min(_threads, UInt32{2})});
                 else if (_threads)
                     properties.push_back({codec::CoderPropID::NumThreads, _threads});
-                if (_dictionarySize)
-                    properties.push_back({codec::CoderPropID::DictionarySize, _dictionarySize});
+                if (_dictionarySize && (lzma || pack.method == 0x30401))
+                    properties.push_back({lzma ? codec::CoderPropID::DictionarySize : codec::CoderPropID::UsedMemorySize,
+                                          _dictionarySize});
                 Z7_TRY(encoder->setProperties(properties.data(), properties.size()));
                 Z7_TRY(encoder->code(source, target, expected, {}, &progress));
                 io::MemoryWriter encodedProperties;
@@ -587,12 +593,14 @@ class Z7zWriterImpl : public ArchiveWriter {
                 if (!pack.method)
                     h.insert(h.end(), {1, 0});
                 else {
-                    if (pack.method == 0x21)
-                        h.insert(h.end(), {0x21, 0x21});
-                    else
-                        h.insert(h.end(), {0x23, 3, 1, 1}); // LZMA
-                    writeVarInt(h, pack.properties.size());
-                    h.insert(h.end(), pack.properties.begin(), pack.properties.end());
+                    const Byte idSize = pack.method <= 0xFF ? 1 : 3;
+                    h.push_back(idSize | (pack.properties.empty() ? 0 : 0x20));
+                    for (int shift = (idSize - 1) * 8; shift >= 0; shift -= 8)
+                        h.push_back(static_cast<Byte>(pack.method >> shift));
+                    if (!pack.properties.empty()) {
+                        writeVarInt(h, pack.properties.size());
+                        h.insert(h.end(), pack.properties.begin(), pack.properties.end());
+                    }
                 }
                 if (pack.encrypted) {
                     writeVarInt(h, 1);

@@ -547,6 +547,10 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
         names.emplace_back("dictionarySize");
         values.emplace_back(options.dictionarySize);
     }
+    if (!options.filenameEncoding.empty() && format == "zip") {
+        names.emplace_back("filenameEncoding");
+        values.emplace_back(options.filenameEncoding);
+    }
     Z7_TRY(writer->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
 
     auto progress = std::make_shared<CreateProgress>(options.onProgress);

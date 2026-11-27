@@ -89,6 +89,7 @@ struct CreateOptions {
     std::optional<uint64_t> solidBlockSize;
     uint32_t threads = 0;
     uint32_t dictionarySize = 0;
+    std::string filenameEncoding;
 };
 
 // A transaction is single-use. Failed queued operations also make commit fail.

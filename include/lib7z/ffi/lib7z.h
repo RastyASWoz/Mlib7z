@@ -202,6 +202,7 @@ typedef struct {
     uint64_t solid_block_size;
     uint32_t threads;
     uint32_t dictionary_size;
+    const char* filename_encoding;
 } mlib7z_engine_options_t;
 
 LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options);

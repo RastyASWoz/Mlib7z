@@ -22,6 +22,7 @@ struct Name {
     Naming kind = Naming::None;
     std::string stem;
     size_t index = 0;
+    std::string rawStem = {};
 };
 struct Header {
     unsigned rarVersion = 0;
@@ -49,12 +50,13 @@ auto parseName(const std::filesystem::path& path) -> Name {
     static const std::regex part(R"((.+)\.part([0-9]+)\.rar)");
     static const std::regex raw(R"((.+)\.([0-9]{3,}))");
     static const std::regex old(R"((.+)\.([r-z])([0-9]{2}))");
+    const auto rawStem = name.substr(0, name.rfind('.'));
     name = std::regex_replace(name, noise, "");
     std::smatch match;
     if (std::regex_match(name, match, part))
         return {Naming::RarPart, match[1].str(), number(match[2].str())};
     if (std::regex_match(name, match, raw))
-        return {Naming::Raw, match[1].str(), number(match[2].str())};
+        return {Naming::Raw, match[1].str(), number(match[2].str()), rawStem};
     if (std::regex_match(name, match, old))
         return {Naming::RarOld, match[1].str(),
                 2 + static_cast<size_t>(match[2].str()[0] - 'r') * 100 + number(match[3].str())};
@@ -440,9 +442,16 @@ auto resolveFiles(const std::filesystem::path& inputPath, const std::string& pas
         return failure(ErrorCode::ReadError);
 
     std::map<size_t, std::filesystem::path> ordered;
+    const bool multipleRawFamilies = kind == Naming::Raw &&
+        std::count_if(candidates.begin(), candidates.end(), [&](const Candidate& candidate) {
+            return candidate.name.kind == Naming::Raw && candidate.name.stem == input.name.stem &&
+                   candidate.name.index == 1;
+        }) > 1;
     // Prefer the normalized family. RAR5 metadata supplies the authoritative ordinal.
     for (const auto& candidate : candidates) {
         if (kind == Naming::None || candidate.name.kind != kind || candidate.name.stem != input.name.stem)
+            continue;
+        if (multipleRawFamilies && candidate.name.rawStem != input.name.rawStem)
             continue;
         auto index = candidate.name.index;
         if (input.header.rarVersion == 5 && candidate.header.multi && candidate.header.rarVersion == 5)

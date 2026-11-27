@@ -236,6 +236,8 @@ LIB7Z_API lib7z_error_t mlib7z_create_archive_with_engine_options(const char* ar
                 cppOptions.solidBlockSize = engine_options->solid_block_size;
             cppOptions.threads = engine_options->threads;
             cppOptions.dictionarySize = engine_options->dictionary_size;
+            if (engine_options->filename_encoding)
+                cppOptions.filenameEncoding = engine_options->filename_encoding;
         }
         std::vector<std::filesystem::path> paths;
         paths.reserve(file_count);

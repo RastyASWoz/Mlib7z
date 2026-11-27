@@ -67,7 +67,8 @@ auto codePage(const std::string& charset) -> Result<UInt32> {
 #ifndef _WIN32
 class IconvHandle {
   public:
-    explicit IconvHandle(const std::string& source) : handle_(iconv_open("UTF-8", source.c_str())) {}
+    explicit IconvHandle(const std::string& source, const char* target = "UTF-8")
+        : handle_(iconv_open(target, source.c_str())) {}
 
     ~IconvHandle() {
         if (valid())
@@ -210,6 +211,29 @@ auto convertToUtf8(const std::string& rawBytes, const std::string& charset) -> R
     } catch (const std::range_error&) { return ErrorCode::DataError; } catch (const std::bad_alloc&) {
         return ErrorCode::OutOfMemory;
     } catch (const std::length_error&) { return ErrorCode::OutOfMemory; }
+}
+
+auto convertToGbk(const std::string& utf8) -> Result<std::string> {
+#ifdef _WIN32
+    const auto utf16 = utf8ToUtf16(utf8);
+    if (utf16.empty())
+        return std::string{};
+    const std::wstring wide(utf16.begin(), utf16.end());
+    const auto length = static_cast<int>(wide.size());
+    BOOL replaced = FALSE;
+    const int size = WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, wide.data(), length, nullptr, 0, nullptr, &replaced);
+    if (!size || replaced)
+        return ErrorCode::DataError;
+    std::string result(size, '\0');
+    if (WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, wide.data(), length, result.data(), size, nullptr, &replaced) != size || replaced)
+        return ErrorCode::DataError;
+    return result;
+#else
+    IconvHandle converter("UTF-8", "GBK");
+    if (!converter.valid())
+        return ErrorCode::Unsupported;
+    return detail::runIconvConversion(utf8, &converter, IconvHandle::convert);
+#endif
 }
 
 } // namespace lib7z::text

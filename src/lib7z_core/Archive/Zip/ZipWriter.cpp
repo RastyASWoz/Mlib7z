@@ -4,6 +4,7 @@
 
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
+#include "lib7z/text/Encoding.h"
 #include "lib7z/time/FileTime.h"
 
 #include "../HandlerUtil.h"
@@ -222,6 +223,7 @@ class ZipEncryptionOutput : public io::SequentialWriter {
 // --- Zip entry struct ---
 struct ZE {
     std::string name;
+    std::string unicodeName;
     UInt32 crc;
     UInt64 csize, usize;
     UInt16 method;
@@ -273,12 +275,29 @@ static std::vector<Byte> buildExtra(UInt16 method, UInt16 actualMethod, UInt64 c
     return xtra;
 }
 
+static void appendUnicodeName(std::vector<Byte>& extra, const ZE& entry) {
+    if (entry.unicodeName.empty())
+        return;
+    w16(extra, 0x7075);
+    w16(extra, static_cast<UInt16>(5 + entry.unicodeName.size()));
+    extra.push_back(1);
+    w32(extra, CrcCalc(entry.name.data(), entry.name.size()));
+    extra.insert(extra.end(), entry.unicodeName.begin(), entry.unicodeName.end());
+}
+
+static UInt16 entryFlags(const ZE& entry) {
+    return UInt16((entry.unicodeName.empty() ? 0x800 : 0) | (entry.encrypted ? 1 : 0));
+}
+
 auto writeLocal(io::SequentialWriter& out, const ZE& entry, bool zip64) -> VoidResult {
-    const auto extra = buildExtra(entry.method, entry.actualMethod, entry.csize, entry.usize, entry.off, false, zip64);
+    auto extra = buildExtra(entry.method, entry.actualMethod, entry.csize, entry.usize, entry.off, false, zip64);
+    appendUnicodeName(extra, entry);
+    if (extra.size() > UINT16_MAX)
+        return ErrorCode::InvalidArg;
     std::vector<Byte> header;
     w32(header, kLocalSig);
     w16(header, zip64 ? 45 : 20);
-    w16(header, UInt16(0x800 | (entry.encrypted ? 1 : 0)));
+    w16(header, entryFlags(entry));
     w16(header, entry.method);
     w16(header, entry.dosTime);
     w16(header, entry.dosDate);
@@ -380,6 +399,7 @@ class ZipWriter : public ArchiveWriter {
     Method _method = Method::Auto;
     UInt32 _level = 5, _threads = 1;
     bool _aes = true, _explicitEncryption = false;
+    bool _gbk = false;
 
   public:
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 numProps) -> VoidResult override {
@@ -390,6 +410,7 @@ class ZipWriter : public ArchiveWriter {
         auto level = _level;
         auto threads = _threads;
         bool aes = _aes, explicitEncryption = _explicitEncryption;
+        bool gbk = _gbk;
         for (UInt32 i = 0; i < numProps; ++i) {
             if (names[i] == "password") {
                 auto value = std::get_if<std::string>(&values[i]);
@@ -410,6 +431,13 @@ class ZipWriter : public ArchiveWriter {
                 if (!value || *value == 0)
                     return ErrorCode::InvalidArg;
                 threads = *value;
+                continue;
+            }
+            if (names[i] == "filenameEncoding") {
+                auto value = std::get_if<std::string>(&values[i]);
+                if (!value || (*value != "UTF-8" && *value != "GBK"))
+                    return ErrorCode::InvalidArg;
+                gbk = *value == "GBK";
                 continue;
             }
             bool compression = names[i] == "method" || names[i] == "m";
@@ -445,6 +473,7 @@ class ZipWriter : public ArchiveWriter {
         _aes = aes;
         _explicitEncryption = explicitEncryption;
         _threads = threads;
+        _gbk = gbk;
         return {};
     }
 
@@ -504,6 +533,9 @@ class ZipWriter : public ArchiveWriter {
             bool eZip64 = (e.csize >= UINT32_MAX) || (e.usize >= UINT32_MAX) || (e.off >= UINT32_MAX);
 
             std::vector<Byte> xtra = buildExtra(e.method, e.actualMethod, e.csize, e.usize, e.off, true);
+            appendUnicodeName(xtra, e);
+            if (xtra.size() > UINT16_MAX)
+                return ErrorCode::InvalidArg;
 
             UInt32 hdrCrc = wzAes ? 0 : e.crc;
             UInt32 hdrCsize = e.csize >= UINT32_MAX ? UINT32_MAX : (UInt32)e.csize;
@@ -513,7 +545,7 @@ class ZipWriter : public ArchiveWriter {
             w32(o, kCentralSig);
             w16(o, eZip64 ? 45 : 20); // version made by
             w16(o, eZip64 ? 45 : 20); // version needed to extract
-            w16(o, (UInt16)(0x800 | (e.encrypted ? 1 : 0))); // UTF-8, consistent with local header
+            w16(o, entryFlags(e));
             w16(o, e.method);
             w16(o, e.dosTime);
             w16(o, e.dosDate);
@@ -598,6 +630,13 @@ class ZipWriter : public ArchiveWriter {
         }
         if (!work.input && !entry.name.empty() && entry.name.back() != '/')
             entry.name += '/';
+        if (_gbk) {
+            auto encoded = text::convertToGbk(entry.name);
+            if (!encoded)
+                return encoded.error();
+            entry.unicodeName = std::move(entry.name);
+            entry.name = std::move(*encoded);
+        }
         if (entry.name.size() > UINT16_MAX)
             return ErrorCode::InvalidArg;
         entry.encrypted = work.input && !_password.empty();

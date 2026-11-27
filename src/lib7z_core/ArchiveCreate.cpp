@@ -36,6 +36,7 @@ struct InputFile {
     fs::path path;
     std::string name;
     uint64_t size = 0;
+    bool isDir = false;
 };
 
 struct CreateProgress {
@@ -192,6 +193,8 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
         input->reset();
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
+        if (_files[index].isDir)
+            return {};
         auto stream = std::make_unique<ProgressInput>(_progress);
         Z7_TRY(stream->open(_files[index].path));
         *input = std::move(stream);
@@ -216,9 +219,9 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
 #ifdef _WIN32
-        const HANDLE file = CreateFileW(_files[index].path.c_str(), FILE_READ_ATTRIBUTES,
-                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        const HANDLE file = CreateFileW(
+            _files[index].path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, _files[index].isDir ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
             return ErrorCode::ReadError;
         FILETIME stamp{};
@@ -469,11 +472,13 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
     if (!writer)
         return ErrorCode::Unsupported;
 
+    const bool singleStream = !wrapTar && (format == "gzip" || format == "bzip2" || format == "xz");
+    const bool collectEmptyDirs = wrapTar || format == "tar";
     const auto target = fs::absolute(archivePath).lexically_normal();
     const bool targetExists = fs::exists(target);
     const auto base = options.baseDir.empty() ? fs::path{} : fs::absolute(options.baseDir).lexically_normal();
     std::vector<InputFile> files;
-    auto collect = [&](const fs::path& file, const fs::path& root) -> VoidResult {
+    auto collect = [&](const fs::path& file, const fs::path& root, bool isDir) -> VoidResult {
         if (file == target || (targetExists && fs::equivalent(file, target)))
             return {};
         if (options.volumeSize > 0 && isVolumeOf(file, target))
@@ -487,7 +492,10 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
         }
         if (safe.empty() || safe.has_root_path())
             return ErrorCode::InvalidArg;
-        files.push_back({file, safe.generic_u8string(), fs::file_size(file)});
+        auto archiveName = safe.generic_u8string();
+        if (isDir && !archiveName.empty() && archiveName.back() != '/')
+            archiveName.push_back('/');
+        files.push_back({file, std::move(archiveName), isDir ? 0 : fs::file_size(file), isDir});
         return {};
     };
     for (const auto& path : paths) {
@@ -500,12 +508,20 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
             return ErrorCode::FileNotFound;
         const auto root = base.empty() ? source.parent_path() : base;
         if (fs::is_directory(source)) {
+            if (singleStream)
+                return ErrorCode::InvalidArg;
+            if (collectEmptyDirs && fs::is_empty(source)) {
+                Z7_TRY(collect(source, root, true));
+                continue;
+            }
             for (const auto& entry : fs::recursive_directory_iterator(source)) {
                 if (entry.is_regular_file())
-                    Z7_TRY(collect(entry.path(), root));
+                    Z7_TRY(collect(entry.path(), root, false));
+                else if (collectEmptyDirs && entry.is_directory() && fs::is_empty(entry.path()))
+                    Z7_TRY(collect(entry.path(), root, true));
             }
         } else if (fs::is_regular_file(source)) {
-            Z7_TRY(collect(source, root));
+            Z7_TRY(collect(source, root, false));
         } else {
             return ErrorCode::InvalidArg;
         }

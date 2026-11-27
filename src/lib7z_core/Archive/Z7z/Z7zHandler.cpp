@@ -4,11 +4,14 @@
 
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
+#include <cstring>
 #include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/SubStream.h"
 #include "lib7z/text/Utf.h"
 #include "lib7z/time/FileTime.h"
 
 #include "../HandlerUtil.h"
+#include "../CryptoInit.h"
 #include "7z.h"
 #include "7zCrc.h"
 #include "Aes.h"
@@ -18,11 +21,15 @@
 #include "Delta.h"
 #include "Sha256.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <limits>
+#include <new>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace lib7z::archive {
@@ -246,6 +253,213 @@ class FolderProgress : public codec::IProgress {
     }
 };
 
+static bool isBranchFilterMethod(UInt32 methodId) {
+    return methodId == 3 || methodId == 0x0A || methodId == 0x0B || methodId == 0x3030103 ||
+           methodId == 0x3030205 || methodId == 0x3030401 || methodId == 0x3030501 || methodId == 0x3030701 ||
+           methodId == 0x3030805;
+}
+
+class AesCbcStreamReader : public io::SequentialReader {
+    static constexpr SizeT kChunkSize = SizeT{1} << 20;
+    io::SequentialReader& _input;
+    UInt64 _remainingOut;
+    std::vector<Byte> _aesStorage;
+    UInt32* _aes = nullptr;
+    std::vector<Byte> _bufStorage;
+    Byte* _buf = nullptr;
+    SizeT _pos = 0;
+    SizeT _avail = 0;
+    bool _eof = false;
+
+  public:
+    AesCbcStreamReader(io::SequentialReader& input, UInt64 expectedOut, const Byte* key, const AesProps& props)
+        : _input(input),
+          _remainingOut(expectedOut),
+          _aesStorage((AES_NUM_IVMRK_WORDS + 4) * sizeof(UInt32) + 16),
+          _bufStorage(kChunkSize + 16) {
+        uintptr_t aesAddr = (reinterpret_cast<uintptr_t>(_aesStorage.data()) + 15) & ~uintptr_t{15};
+        _aes = reinterpret_cast<UInt32*>(aesAddr);
+        uintptr_t bufAddr = (reinterpret_cast<uintptr_t>(_bufStorage.data()) + 15) & ~uintptr_t{15};
+        _buf = reinterpret_cast<Byte*>(bufAddr);
+
+        Byte iv[AES_BLOCK_SIZE] = {};
+        if (props.ivSize > 0)
+            std::memcpy(iv, props.iv, props.ivSize);
+        Aes_SetKey_Dec(_aes + 4, key, k7zAesKeySize);
+        AesCbc_Init(_aes, iv);
+    }
+
+    auto read(Byte* buffer, SizeT size) -> Result<SizeT> override {
+        if (_remainingOut == 0 || size == 0)
+            return SizeT{0};
+        if (_pos == _avail && !_eof && (reinterpret_cast<uintptr_t>(buffer) & 15) == 0) {
+            const SizeT direct = static_cast<SizeT>(std::min<UInt64>(size, _remainingOut)) & ~SizeT{15};
+            if (direct) {
+                SizeT got = 0;
+                while (got < direct) {
+                    auto read = _input.read(buffer + got, direct - got);
+                    if (!read) return read.error();
+                    if (!*read) { _eof = true; break; }
+                    got += *read;
+                }
+                if (got % AES_BLOCK_SIZE) return ErrorCode::DataError;
+                g_AesCbc_Decode(_aes, buffer, got / AES_BLOCK_SIZE);
+                _remainingOut -= got;
+                return got;
+            }
+        }
+        if (_pos == _avail) {
+            if (_eof)
+                return SizeT{0};
+            SizeT got = 0;
+            while (got < kChunkSize) {
+                auto r = _input.read(_buf + got, kChunkSize - got);
+                if (!r)
+                    return r.error();
+                if (*r == 0) {
+                    _eof = true;
+                    break;
+                }
+                got += *r;
+            }
+            if (got == 0)
+                return SizeT{0};
+            if (got % AES_BLOCK_SIZE != 0)
+                return ErrorCode::DataError;
+            g_AesCbc_Decode(_aes, _buf, got / AES_BLOCK_SIZE);
+            _pos = 0;
+            _avail = got;
+        }
+        SizeT take = static_cast<SizeT>(std::min<UInt64>(size, std::min<UInt64>(_avail - _pos, _remainingOut)));
+        std::memcpy(buffer, _buf + _pos, take);
+        _pos += take;
+        _remainingOut -= take;
+        return take;
+    }
+};
+
+class BranchFilterWriter : public io::SequentialWriter {
+    static constexpr SizeT kWorkSize = SizeT{256} << 10;
+    io::SequentialWriter& _out;
+    UInt32 _methodId = 0;
+    UInt32 _pc = 0;
+    UInt32 _x86State = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
+    unsigned _delta = 1;
+    Byte _deltaState[DELTA_STATE_SIZE] = {};
+    std::vector<Byte> _workStorage;
+    Byte* _work = nullptr;
+    SizeT _tail = 0;
+
+  public:
+    explicit BranchFilterWriter(io::SequentialWriter& out) : _out(out), _workStorage(kWorkSize + 16) {
+        uintptr_t addr = (reinterpret_cast<uintptr_t>(_workStorage.data()) + 15) & ~uintptr_t{15};
+        _work = reinterpret_cast<Byte*>(addr);
+    }
+
+    auto init(UInt32 methodId, const Byte* props, unsigned propsSize) -> VoidResult {
+        _methodId = methodId;
+        _pc = 0;
+        _x86State = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
+        _delta = 1;
+        _tail = 0;
+        switch (methodId) {
+        case 0x03:
+            if (propsSize != 1)
+                return ErrorCode::DataError;
+            _delta = static_cast<unsigned>(props[0]) + 1;
+            Delta_Init(_deltaState);
+            return {};
+        case 0x3030103:
+        case 0x0A:
+            if (propsSize == 4) {
+                _pc = GetUi32(props);
+                if (_pc & 3)
+                    return ErrorCode::DataError;
+            } else if (propsSize != 0) {
+                return ErrorCode::DataError;
+            }
+            return {};
+        case 0x0B:
+            if (propsSize == 4) {
+                _pc = GetUi32(props);
+                if (_pc & 1)
+                    return ErrorCode::DataError;
+            } else if (propsSize != 0) {
+                return ErrorCode::DataError;
+            }
+            return {};
+        case 0x3030501:
+        case 0x3030701:
+        case 0x3030205:
+        case 0x3030805:
+        case 0x3030401:
+            if (propsSize != 0)
+                return ErrorCode::DataError;
+            return {};
+        default:
+            return ErrorCode::Unsupported;
+        }
+    }
+
+    auto write(const Byte* data, SizeT size) -> Result<SizeT> override {
+        SizeT offset = 0;
+        while (offset < size) {
+            const SizeT slice = std::min(size - offset, kWorkSize - _tail);
+            std::memcpy(_work + _tail, data + offset, slice);
+            offset += slice;
+            const SizeT total = _tail + slice;
+            SizeT processed = 0;
+            switch (_methodId) {
+            case 0x03:
+                Delta_Decode(_deltaState, _delta, _work, total);
+                processed = total;
+                break;
+            case 0x3030103:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_ST_DEC(X86)(_work, total, _pc, &_x86State) - _work);
+                break;
+            case 0x3030501:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_DEC(ARM)(_work, total, _pc) - _work);
+                break;
+            case 0x3030701:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_DEC(ARMT)(_work, total, _pc) - _work);
+                break;
+            case 0x3030205:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_DEC_2(BranchConv_PPC)(_work, total, _pc) - _work);
+                break;
+            case 0x3030805:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_DEC(SPARC)(_work, total, _pc) - _work);
+                break;
+            case 0x3030401:
+                processed = static_cast<SizeT>(Z7_BRANCH_CONV_DEC(IA64)(_work, total, _pc) - _work);
+                break;
+            case 0x0A:
+                processed = static_cast<SizeT>(z7_BranchConv_ARM64_Dec(_work, total, _pc) - _work);
+                break;
+            case 0x0B:
+                processed = static_cast<SizeT>(z7_BranchConv_RISCV_Dec(_work, total, _pc) - _work);
+                break;
+            default:
+                return ErrorCode::Unsupported;
+            }
+            _pc += static_cast<UInt32>(processed);
+            if (processed > 0)
+                Z7_TRY(_out.writeExact(_work, processed));
+            _tail = total - processed;
+            if (_tail > 0 && processed > 0)
+                std::memmove(_work, _work + processed, _tail);
+        }
+        return size;
+    }
+
+    auto flush() -> VoidResult override {
+        if (_tail > 0) {
+            Z7_TRY(_out.writeExact(_work, _tail));
+            _tail = 0;
+        }
+        return _out.flush();
+    }
+};
+
 // ================================================================
 // Z7zReader: ArchiveReader implementation using C/7z.h API
 // ================================================================
@@ -258,6 +472,7 @@ class Z7zReader : public ArchiveReader {
     bool _headerEncrypted = false;
     bool _hasEncryptedHeader = false;
     ErrorCode _headerError = ErrorCode::Ok;
+    UInt32 _threads = 0;
     UInt32 _cachedFolder = UINT32_MAX;
     std::vector<Byte> _cachedData;
 
@@ -278,12 +493,18 @@ class Z7zReader : public ArchiveReader {
 
   public:
     Z7zReader() : _opened(false) {
-        CrcGenerateTable();
+        static const bool crcInitialized = [] { CrcGenerateTable(); return true; }();
+        (void)crcInitialized;
+        prepareArchiveCrypto();
         SzArEx_Init(&_db);
     }
 
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 numProps) -> VoidResult override {
         for (UInt32 i = 0; i < numProps; ++i) {
+            if (names && names[i] == "mt") {
+                if (auto v = std::get_if<UInt32>(&values[i])) _threads = *v;
+                else if (auto b = std::get_if<bool>(&values[i])) _threads = *b ? 0 : 1;
+            }
             if (names && names[i] == "password") {
                 if (auto s = std::get_if<std::string>(&values[i])) {
                     _password = *s;
@@ -446,45 +667,603 @@ class Z7zReader : public ArchiveReader {
         if (extractAll)
             num = (UInt32)_files.size();
 
-        for (UInt32 i = 0; i < num; i++) {
+        // Threshold above which linear-chain folders stream directly to disk
+        // (matching upstream CFolderOutStream) instead of materializing in RAM.
+        constexpr UInt64 kStreamingFolderThreshold = UInt64{16} << 20;
+
+        for (UInt32 i = 0; i < num;) {
             UInt32 idx = extractAll ? i : indices[i];
             if (idx >= _files.size())
                 return ErrorCode::InvalidArg;
             if (_files[idx].encrypted && _password.empty())
                 return ErrorCode::PasswordRequired;
 
-            std::unique_ptr<io::SequentialWriter> outStream;
-            if (testMode == 0) {
-                Z7_TRY(cb->getStream(idx, &outStream, 0));
-            }
-
             UInt32 folderIndex = _db.FileToFolder[idx];
             if (folderIndex >= _db.db.NumFolders) {
+                std::unique_ptr<io::SequentialWriter> outStream;
+                if (testMode == 0) {
+                    Z7_TRY(cb->getStream(idx, &outStream, 0));
+                }
                 if (!_files[idx].isDir && _files[idx].size != 0)
                     return ErrorCode::DataError;
                 if (cb)
                     Z7_TRY(cb->setOperationResult(0));
+                ++i;
                 continue;
             }
 
-            if (_cachedFolder != folderIndex) {
-                auto result = decodeFolder(_db.db, folderIndex, _db.dataPos, false, cb);
-                if (!result)
-                    return result.error();
-                _cachedData = std::move(result.value());
-                _cachedFolder = folderIndex;
+            const UInt32 threads = _threads ? _threads : std::max(1u, std::thread::hardware_concurrency());
+            if (threads > 1 && _cachedFolder != folderIndex) {
+                struct Job {
+                    UInt32 folder, begin, end;
+                    UInt64 start, packedSize;
+                    std::vector<Byte> packed;
+                    std::vector<ErrorCode> fileErrors;
+                    std::future<Result<std::vector<Byte>>> result;
+                };
+                std::vector<Job> jobs;
+                UInt64 footprint = 0;
+                UInt32 cursor = i;
+                while (cursor < num && jobs.size() < std::min<UInt32>(threads, 8)) {
+                    const UInt32 first = extractAll ? cursor : indices[cursor];
+                    if (first >= _files.size()) break;
+                    const UInt32 f = _db.FileToFolder[first];
+                    if (f >= _db.db.NumFolders || f == _cachedFolder ||
+                        std::any_of(jobs.begin(), jobs.end(), [f](const auto& j) { return j.folder == f; })) break;
+                    const auto& db = _db.db;
+                    const UInt32 pack = db.FoStartPackStreamIndex[f];
+                    if (db.FoStartPackStreamIndex[f + 1] != pack + 1) break;
+                    const UInt64 packedSize = db.PackPositions[pack + 1] - db.PackPositions[pack];
+                    const UInt64 unpackedSize = _db.UnpackPositions[_db.FolderToFile[f + 1]] -
+                                                _db.UnpackPositions[_db.FolderToFile[f]];
+                    if (packedSize > (UInt64{16} << 20) || unpackedSize >= kStreamingFolderThreshold) break;
+                    CSzFolder folder{};
+                    const Byte* properties = db.CodersData + db.FoCodersOffsets[f];
+                    CSzData encoded{properties, db.FoCodersOffsets[f + 1] - db.FoCodersOffsets[f]};
+                    if (SzGetNextFolderItem(&folder, &encoded) != SZ_OK || encoded.Size) break;
+                    UInt64 cost = packedSize;
+                    bool safe = folder.NumPackStreams == 1;
+                    for (UInt32 c = 0; c < folder.NumCoders; ++c) {
+                        const auto& coder = folder.Coders[c];
+                        const UInt64 out = db.CoderUnpackSizes[db.FoToCoderUnpackSizes[f] + c];
+                        if (out > (UInt64{16} << 20) || coder.NumStreams != 1) { safe = false; break; }
+                        cost += out;
+                        // Account for decoder dictionary and fixed stream buffers.
+                        if (coder.MethodID == 0x21 && coder.PropsSize == 1) {
+                            const unsigned prop = properties[coder.PropsOffset];
+                            if (prop > 24) { safe = false; break; }
+                            cost += (UInt64{2} | (prop & 1)) << (prop / 2 + 11);
+                            cost += UInt64{2} << 20;
+                        } else if (coder.MethodID != 0 && coder.MethodID != 0x6F10701 &&
+                                   coder.MethodID != 3 && coder.MethodID != 0x3030103 &&
+                                   coder.MethodID != 0x0A && coder.MethodID != 0x0B &&
+                                   coder.MethodID != 0x3030205 && coder.MethodID != 0x3030401 &&
+                                   coder.MethodID != 0x3030501 && coder.MethodID != 0x3030701 &&
+                                   coder.MethodID != 0x3030805) { safe = false; break; }
+                    }
+                    if (!safe || cost > (UInt64{64} << 20) - footprint) break;
+                    UInt32 end = cursor + 1;
+                    UInt32 previous = first;
+                    while (end < num) {
+                        const UInt32 next = extractAll ? end : indices[end];
+                        if (next >= _files.size() || next <= previous || _db.FileToFolder[next] != f) break;
+                        previous = next;
+                        ++end;
+                    }
+                    jobs.push_back(Job{f, cursor, end, db.PackPositions[pack], packedSize, {}, std::vector<ErrorCode>(end - cursor, ErrorCode::Ok), {}});
+                    footprint += cost;
+                    cursor = end;
+                }
+                if (jobs.size() > 1) {
+                    std::vector<Byte>().swap(_cachedData);
+                    _cachedFolder = UINT32_MAX;
+                    prepareArchiveCrypto();
+                    for (auto& job : jobs) {
+                        job.packed.resize(static_cast<size_t>(job.packedSize));
+                        if (cb && !cb->onExtractProgress(ExtractPhase::Reading, 0, job.packedSize))
+                            return ErrorCode::ProgressAbort;
+                        for (size_t done = 0; done < job.packed.size();) {
+                            auto read = _stream->readAt(_db.dataPos + job.start + done,
+                                                       job.packed.data() + done, job.packed.size() - done);
+                            if (!read) return read.error();
+                            if (!*read) return ErrorCode::UnexpectedEnd;
+                            done += *read;
+                        }
+                        if (cb && !cb->onExtractProgress(ExtractPhase::Reading, job.packedSize, job.packedSize))
+                            return ErrorCode::ProgressAbort;
+                    }
+                    for (auto& job : jobs) {
+                        auto* task = &job;
+                        job.result = std::async(std::launch::async, [this, task, extractAll, indices] {
+                            auto decoded = decodeFolder(_db.db, task->folder, _db.dataPos, false, nullptr, &task->packed);
+                            if (decoded) {
+                                for (UInt32 k = task->begin; k < task->end; ++k) {
+                                    const UInt32 file = extractAll ? k : indices[k];
+                                    auto checked = writeFilePortion(task->folder, file, *decoded, nullptr, 1);
+                                    if (!checked) task->fileErrors[k - task->begin] = checked.error();
+                                }
+                            }
+                            return decoded;
+                        });
+                    }
+                    for (auto& job : jobs) {
+                        auto decoded = job.result.get();
+                        for (UInt32 k = job.begin; k < job.end; ++k) {
+                            const UInt32 file = extractAll ? k : indices[k];
+                            std::unique_ptr<io::SequentialWriter> out;
+                            if (testMode == 0) Z7_TRY(cb->getStream(file, &out, 0));
+                            if (!decoded) return decoded.error();
+                            if (job.fileErrors[k - job.begin] != ErrorCode::Ok) return job.fileErrors[k - job.begin];
+                            Z7_TRY(writeFilePortion(job.folder, file, *decoded, out.get(), testMode));
+                            if (cb) Z7_TRY(cb->setOperationResult(0));
+                        }
+                    }
+                    i = cursor;
+                    continue;
+                }
             }
-            if (cb && !cb->onExtractProgress(ExtractPhase::Writing, 0, _files[idx].size))
-                return ErrorCode::ProgressAbort;
-            Z7_TRY(writeFilePortion(folderIndex, idx, _cachedData, outStream.get(), testMode));
 
-            if (cb)
-                Z7_TRY(cb->setOperationResult(0));
+            // Collect a contiguous strictly-increasing batch belonging to this folder
+            // (including any interleaved empty files/dirs so solid folders decode once).
+            UInt32 batchEnd = i + 1;
+            UInt32 prevIdx = idx;
+            while (batchEnd < num) {
+                UInt32 nextIdx = extractAll ? batchEnd : indices[batchEnd];
+                if (nextIdx >= _files.size() || nextIdx <= prevIdx)
+                    break;
+                UInt32 nextFolder = _db.FileToFolder[nextIdx];
+                if (nextFolder != folderIndex && nextFolder < _db.db.NumFolders)
+                    break;
+                if (nextFolder >= _db.db.NumFolders && nextIdx >= _db.FolderToFile[folderIndex + 1])
+                    break;
+                if (_files[nextIdx].encrypted && _password.empty())
+                    return ErrorCode::PasswordRequired;
+                prevIdx = nextIdx;
+                ++batchEnd;
+            }
+
+            const UInt64 folderUnpackSize = _db.UnpackPositions[_db.FolderToFile[folderIndex + 1]] -
+                                            _db.UnpackPositions[_db.FolderToFile[folderIndex]];
+
+            if (_cachedFolder != folderIndex && folderUnpackSize >= kStreamingFolderThreshold) {
+                std::vector<UInt32> batch;
+                batch.reserve(batchEnd - i);
+                for (UInt32 k = i; k < batchEnd; ++k)
+                    batch.push_back(extractAll ? k : indices[k]);
+
+                std::vector<Byte>().swap(_cachedData);
+                _cachedFolder = UINT32_MAX;
+                auto streamed = tryDecodeFolderStreaming(folderIndex, batch, testMode, cb);
+                if (streamed.has_value()) {
+                    if (streamed.value()) {
+                        i = batchEnd;
+                        continue;
+                    }
+                    // Not a linear streamable folder (e.g. BCJ2): fall back to buffered DAG decode below.
+                } else {
+                    return streamed.error();
+                }
+            }
+
+            // Buffered path for small folders (<16 MiB), repeated small-folder cache hits, or BCJ2.
+            for (UInt32 k = i; k < batchEnd; ++k) {
+                UInt32 curIdx = extractAll ? k : indices[k];
+                if (_files[curIdx].encrypted && _password.empty())
+                    return ErrorCode::PasswordRequired;
+                std::unique_ptr<io::SequentialWriter> outStream;
+                if (testMode == 0) {
+                    Z7_TRY(cb->getStream(curIdx, &outStream, 0));
+                }
+                UInt32 curFolder = _db.FileToFolder[curIdx];
+                if (curFolder >= _db.db.NumFolders) {
+                    if (!_files[curIdx].isDir && _files[curIdx].size != 0)
+                        return ErrorCode::DataError;
+                    if (cb)
+                        Z7_TRY(cb->setOperationResult(0));
+                    continue;
+                }
+                if (_cachedFolder != curFolder) {
+                    std::vector<Byte>().swap(_cachedData);
+                    _cachedFolder = UINT32_MAX;
+                    auto result = decodeFolder(_db.db, curFolder, _db.dataPos, false, cb);
+                    if (!result)
+                        return result.error();
+                    _cachedData = std::move(result.value());
+                    _cachedFolder = curFolder;
+                }
+                if (cb && !cb->onExtractProgress(ExtractPhase::Writing, 0, _files[curIdx].size))
+                    return ErrorCode::ProgressAbort;
+                Z7_TRY(writeFilePortion(curFolder, curIdx, _cachedData, outStream.get(), testMode));
+                if (cb)
+                    Z7_TRY(cb->setOperationResult(0));
+            }
+            i = batchEnd;
         }
         return {};
     }
 
   private:
+    class FolderOutStream : public io::SequentialWriter {
+        const CSzArEx& _db;
+        const std::vector<FileInfo>& _files;
+        UInt32 _folderIndex;
+        UInt32 _folderEnd;
+        UInt64 _expectedFolderSize;
+        bool _folderEncrypted;
+        Int32 _testMode;
+        IArchiveExtractCallback* _cb;
+        const std::vector<UInt32>& _requested;
+
+        UInt32 _curFile;
+        size_t _reqPos = 0;
+        bool _fileOpened = false;
+        std::unique_ptr<io::SequentialWriter> _curOut;
+        UInt64 _fileRemaining = 0;
+        UInt32 _fileCrc = CRC_INIT_VAL;
+        bool _checkFolderCrc = false;
+        UInt32 _folderCrc = CRC_INIT_VAL;
+        UInt64 _totalWritten = 0;
+        ErrorCode _error = ErrorCode::Ok;
+
+        auto fail(ErrorCode err) -> ErrorCode {
+            if (_error == ErrorCode::Ok)
+                _error = err;
+            _curOut.reset();
+            return _error;
+        }
+
+        auto emitEmptyOrDir(UInt32 idx) -> VoidResult {
+            if (!_files[idx].isDir && _files[idx].size != 0)
+                return fail(ErrorCode::DataError);
+            if (_testMode == 0 && _cb) {
+                std::unique_ptr<io::SequentialWriter> out;
+                auto r = _cb->getStream(idx, &out, 0);
+                if (!r)
+                    return fail(r.error());
+            }
+            if (_cb) {
+                auto r = _cb->setOperationResult(0);
+                if (!r)
+                    return fail(r.error());
+            }
+            return {};
+        }
+
+        auto emitInterleavedBefore(UInt32 limitFile) -> VoidResult {
+            while (_reqPos < _requested.size() && _requested[_reqPos] < limitFile) {
+                Z7_TRY(emitEmptyOrDir(_requested[_reqPos]));
+                ++_reqPos;
+            }
+            return {};
+        }
+
+        auto advanceToNextDataFile() -> VoidResult {
+            while (_curFile < _folderEnd) {
+                Z7_TRY(emitInterleavedBefore(_curFile));
+                const bool wanted = _reqPos < _requested.size() && _requested[_reqPos] == _curFile;
+                if (_db.FileToFolder[_curFile] != _folderIndex) {
+                    if (wanted) {
+                        Z7_TRY(emitEmptyOrDir(_curFile));
+                        ++_reqPos;
+                    }
+                    ++_curFile;
+                    continue;
+                }
+                const UInt64 fileSize = _db.UnpackPositions[_curFile + 1] - _db.UnpackPositions[_curFile];
+                if (fileSize == 0) {
+                    if (wanted) {
+                        Z7_TRY(emitEmptyOrDir(_curFile));
+                        ++_reqPos;
+                    }
+                    ++_curFile;
+                    continue;
+                }
+                _fileRemaining = fileSize;
+                _fileCrc = CRC_INIT_VAL;
+                _fileOpened = false;
+                return {};
+            }
+            return {};
+        }
+
+      public:
+        FolderOutStream(const CSzArEx& db, const std::vector<FileInfo>& files, UInt32 folderIndex,
+                        UInt64 expectedFolderSize, bool folderEncrypted, Int32 testMode, IArchiveExtractCallback* cb,
+                        const std::vector<UInt32>& requested)
+            : _db(db),
+              _files(files),
+              _folderIndex(folderIndex),
+              _folderEnd(db.FolderToFile[folderIndex + 1]),
+              _expectedFolderSize(expectedFolderSize),
+              _folderEncrypted(folderEncrypted),
+              _testMode(testMode),
+              _cb(cb),
+              _requested(requested),
+              _curFile(db.FolderToFile[folderIndex]),
+              _checkFolderCrc(SzBitWithVals_Check(&db.db.FolderCRCs, folderIndex) != 0) {}
+
+        auto error() const -> ErrorCode { return _error; }
+
+        auto write(const Byte* data, SizeT size) -> Result<SizeT> override {
+            if (_error != ErrorCode::Ok)
+                return _error;
+            if (size > _expectedFolderSize - _totalWritten)
+                return fail(ErrorCode::DataError);
+            if (_checkFolderCrc)
+                _folderCrc = CrcUpdate(_folderCrc, data, size);
+            _totalWritten += size;
+
+            SizeT pos = 0;
+            while (pos < size) {
+                if (_fileRemaining == 0) {
+                    auto adv = advanceToNextDataFile();
+                    if (!adv)
+                        return adv.error();
+                    if (_fileRemaining == 0)
+                        break;
+                }
+                const bool wanted = _reqPos < _requested.size() && _requested[_reqPos] == _curFile;
+                if (wanted && !_fileOpened) {
+                    if (_testMode == 0 && _cb) {
+                        auto r = _cb->getStream(_curFile, &_curOut, 0);
+                        if (!r)
+                            return fail(r.error());
+                    }
+                    _fileOpened = true;
+                }
+                const SizeT take = static_cast<SizeT>(std::min<UInt64>(size - pos, _fileRemaining));
+                if (wanted) {
+                    if (SzBitWithVals_Check(&_db.CRCs, _curFile))
+                        _fileCrc = CrcUpdate(_fileCrc, data + pos, take);
+                    if (_curOut) {
+                        auto w = _curOut->writeExact(data + pos, take);
+                        if (!w)
+                            return fail(w.error());
+                    }
+                }
+                pos += take;
+                _fileRemaining -= take;
+                if (_fileRemaining == 0) {
+                    if (wanted) {
+                        if (SzBitWithVals_Check(&_db.CRCs, _curFile) &&
+                            CRC_GET_DIGEST(_fileCrc) != _db.CRCs.Vals[_curFile]) {
+                            return fail(_folderEncrypted ? ErrorCode::WrongPassword : ErrorCode::CRCError);
+                        }
+                        _curOut.reset();
+                        if (_cb) {
+                            auto r = _cb->setOperationResult(0);
+                            if (!r)
+                                return fail(r.error());
+                        }
+                        ++_reqPos;
+                    }
+                    ++_curFile;
+                }
+            }
+            return size;
+        }
+
+        auto finish() -> VoidResult {
+            if (_error != ErrorCode::Ok)
+                return _error;
+            if (_totalWritten != _expectedFolderSize)
+                return fail(ErrorCode::DataError);
+            if (_checkFolderCrc && CRC_GET_DIGEST(_folderCrc) != _db.db.FolderCRCs.Vals[_folderIndex])
+                return fail(_folderEncrypted ? ErrorCode::WrongPassword : ErrorCode::CRCError);
+            while (_curFile < _folderEnd) {
+                Z7_TRY(emitInterleavedBefore(_curFile));
+                if (_reqPos < _requested.size() && _requested[_reqPos] == _curFile) {
+                    Z7_TRY(emitEmptyOrDir(_curFile));
+                    ++_reqPos;
+                }
+                ++_curFile;
+            }
+            while (_reqPos < _requested.size()) {
+                Z7_TRY(emitEmptyOrDir(_requested[_reqPos]));
+                ++_reqPos;
+            }
+            return {};
+        }
+    };
+
+    // Streaming linear-chain folder decode (SubReader -> optional 7zAES -> Codec -> optional Filters -> FolderOutStream).
+    // Returns true if handled via streaming, false if caller should fall back to buffered DAG decodeFolder().
+    auto tryDecodeFolderStreaming(UInt32 folderIndex, const std::vector<UInt32>& requested, Int32 testMode,
+                                  IArchiveExtractCallback* callback) -> Result<bool> try {
+        const CSzAr& db = _db.db;
+        const UInt64 dataPosition = _db.dataPos;
+        if (folderIndex >= db.NumFolders)
+            return ErrorCode::InvalidArg;
+
+        CSzFolder folder{};
+        const Byte* properties = db.CodersData + db.FoCodersOffsets[folderIndex];
+        CSzData encoded{properties, db.FoCodersOffsets[folderIndex + 1] - db.FoCodersOffsets[folderIndex]};
+        if (SzGetNextFolderItem(&folder, &encoded) != SZ_OK || encoded.Size)
+            return ErrorCode::DataError;
+        if (db.FoToCoderUnpackSizes[folderIndex + 1] - db.FoToCoderUnpackSizes[folderIndex] != folder.NumCoders)
+            return ErrorCode::DataError;
+        if (folder.NumPackStreams != 1 || folder.NumCoders == 0 || folder.UnpackStream >= folder.NumCoders)
+            return false;
+
+        // Verify strictly linear single-input chain from pack stream 0 to folder.UnpackStream.
+        for (UInt32 i = 0; i < folder.NumCoders; ++i) {
+            if (folder.Coders[i].NumStreams != 1)
+                return false;
+        }
+        std::vector<Int32> inCoder(folder.NumCoders, -1);
+        for (UInt32 i = 0; i < folder.NumBonds; ++i) {
+            const auto& b = folder.Bonds[i];
+            if (b.InIndex >= folder.NumCoders || b.OutIndex >= folder.NumCoders || inCoder[b.InIndex] >= 0)
+                return false;
+            inCoder[b.InIndex] = static_cast<Int32>(b.OutIndex);
+        }
+        const UInt32 packTarget = folder.PackStreams[0];
+        if (packTarget >= folder.NumCoders || inCoder[packTarget] >= 0)
+            return false;
+
+        // Walk backward from UnpackStream to packTarget, then reverse to get pack->output order.
+        std::vector<UInt32> chain;
+        chain.reserve(folder.NumCoders);
+        std::vector<bool> seen(folder.NumCoders, false);
+        Int32 cur = static_cast<Int32>(folder.UnpackStream);
+        while (cur >= 0) {
+            if (seen[static_cast<size_t>(cur)])
+                return ErrorCode::DataError;
+            seen[static_cast<size_t>(cur)] = true;
+            chain.push_back(static_cast<UInt32>(cur));
+            if (static_cast<UInt32>(cur) == packTarget)
+                break;
+            cur = inCoder[static_cast<size_t>(cur)];
+        }
+        if (chain.size() != folder.NumCoders || chain.back() != packTarget)
+            return false;
+        std::reverse(chain.begin(), chain.end());
+
+        // Partition chain into: [optional leading 7zAES] -> [0 or 1 stream codec] -> [0+ branch filters].
+        size_t pos = 0;
+        Int32 aesIdx = -1;
+        if (pos < chain.size() && folder.Coders[chain[pos]].MethodID == 0x6F10701) {
+            aesIdx = static_cast<Int32>(chain[pos]);
+            ++pos;
+        }
+        Int32 codecIdx = -1;
+        while (pos < chain.size() && folder.Coders[chain[pos]].MethodID == 0)
+            ++pos;
+        if (pos < chain.size() && !isBranchFilterMethod(folder.Coders[chain[pos]].MethodID)) {
+            if (folder.Coders[chain[pos]].MethodID == 0x6F10701)
+                return false;
+            codecIdx = static_cast<Int32>(chain[pos]);
+            ++pos;
+        }
+        std::vector<UInt32> filterIndices;
+        for (; pos < chain.size(); ++pos) {
+            const UInt32 mid = folder.Coders[chain[pos]].MethodID;
+            if (mid == 0)
+                continue;
+            if (!isBranchFilterMethod(mid))
+                return false;
+            filterIndices.push_back(chain[pos]);
+        }
+
+        const bool encrypted = aesIdx >= 0;
+        if (encrypted && _password.empty())
+            return ErrorCode::PasswordRequired;
+
+        auto streamSize = _stream->size();
+        if (!streamSize)
+            return streamSize.error();
+        const UInt32 globalPack = db.FoStartPackStreamIndex[folderIndex];
+        if (globalPack >= db.NumPackStreams)
+            return ErrorCode::DataError;
+        const UInt64 packStart = db.PackPositions[globalPack];
+        const UInt64 packEnd = db.PackPositions[globalPack + 1];
+        if (packEnd < packStart || dataPosition > streamSize.value() ||
+            packEnd > streamSize.value() - dataPosition ||
+            dataPosition + packStart > static_cast<UInt64>(std::numeric_limits<Int64>::max()))
+            return ErrorCode::DataError;
+        const UInt64 packSize = packEnd - packStart;
+
+        auto unpackSize = [&](UInt32 coder) {
+            return db.CoderUnpackSizes[db.FoToCoderUnpackSizes[folderIndex] + coder];
+        };
+        const UInt64 folderExpected = unpackSize(folder.UnpackStream);
+
+        FolderProgress progress(callback);
+        io::SubReader packReader(*_stream, dataPosition + packStart, packSize);
+        io::SequentialReader* activeReader = &packReader;
+        UInt64 activeInSize = packSize;
+
+        std::unique_ptr<AesCbcStreamReader> aesReader;
+        if (aesIdx >= 0) {
+            const auto& ac = folder.Coders[static_cast<UInt32>(aesIdx)];
+            AesProps aes{};
+            if (!parseAesProps(properties + ac.PropsOffset, ac.PropsSize, aes))
+                return ErrorCode::Unsupported;
+            if (packSize % AES_BLOCK_SIZE != 0)
+                return ErrorCode::DataError;
+            const UInt64 aesExpected = unpackSize(static_cast<UInt32>(aesIdx));
+            if (aesExpected > packSize)
+                return ErrorCode::DataError;
+            Z7_TRY(progress.begin(ExtractPhase::Decrypting, 0));
+            auto password = text::passwordBytes(_password);
+            Byte key[k7zAesKeySize];
+            Z7_TRY(deriveKey(aes, password.data(), password.size(), key, callback ? &progress : nullptr));
+            aesReader = std::make_unique<AesCbcStreamReader>(packReader, aesExpected, key, aes);
+            activeReader = aesReader.get();
+            activeInSize = aesExpected;
+        }
+
+        FolderOutStream folderOut(_db, _files, folderIndex, folderExpected, encrypted, testMode, callback, requested);
+        io::SequentialWriter* activeWriter = &folderOut;
+        std::vector<std::unique_ptr<BranchFilterWriter>> filters;
+        filters.reserve(filterIndices.size());
+        // Wrap filters in reverse order so the first filter runs first on decoded bytes.
+        for (auto it = filterIndices.rbegin(); it != filterIndices.rend(); ++it) {
+            const auto& fc = folder.Coders[*it];
+            auto fw = std::make_unique<BranchFilterWriter>(*activeWriter);
+            Z7_TRY(fw->init(fc.MethodID, properties + fc.PropsOffset, fc.PropsSize));
+            activeWriter = fw.get();
+            filters.push_back(std::move(fw));
+        }
+
+        Z7_TRY(progress.begin(ExtractPhase::Decoding, folderExpected));
+        VoidResult runRes{};
+        if (codecIdx >= 0) {
+            const auto& cc = folder.Coders[static_cast<UInt32>(codecIdx)];
+            auto decoder = core::CodecRegistry::instance().createDecoder(cc.MethodID);
+            if (!decoder)
+                return ErrorCode::Unsupported;
+            Z7_TRY(decoder->setDecoderProperties(properties + cc.PropsOffset, cc.PropsSize));
+            Z7_TRY(decoder->setNumThreads(std::max(1u, std::thread::hardware_concurrency())));
+            if constexpr (sizeof(size_t) == 8)
+                Z7_TRY(decoder->setMemLimit(UInt64{4} << 30));
+            const UInt64 codecExpected = unpackSize(static_cast<UInt32>(codecIdx));
+            runRes = decoder->code(*activeReader, *activeWriter, activeInSize, codecExpected,
+                                   callback ? &progress : nullptr);
+        } else {
+            // Copy-only (or AES + Copy / Copy + Filter) streaming path.
+            std::vector<Byte> buf(SizeT{256} << 10);
+            UInt64 copied = 0;
+            while (copied < folderExpected) {
+                const SizeT chunk = static_cast<SizeT>(std::min<UInt64>(folderExpected - copied, buf.size()));
+                auto r = activeReader->read(buf.data(), chunk);
+                if (!r) {
+                    runRes = r.error();
+                    break;
+                }
+                if (*r == 0) {
+                    runRes = ErrorCode::UnexpectedEnd;
+                    break;
+                }
+                auto w = activeWriter->writeExact(buf.data(), *r);
+                if (!w) {
+                    runRes = w.error();
+                    break;
+                }
+                copied += *r;
+                auto pr = progress.report(copied);
+                if (!pr) {
+                    runRes = pr.error();
+                    break;
+                }
+            }
+        }
+
+        if (runRes)
+            runRes = activeWriter->flush();
+        if (!runRes) {
+            const ErrorCode err = folderOut.error() != ErrorCode::Ok ? folderOut.error() : runRes.error();
+            if (encrypted &&
+                (err == ErrorCode::DataError || err == ErrorCode::CRCError || err == ErrorCode::UnexpectedEnd))
+                return ErrorCode::WrongPassword;
+            return err;
+        }
+        Z7_TRY(folderOut.finish());
+        Z7_TRY(progress.report(folderExpected));
+        return true;
+    } catch (const std::bad_alloc&) {
+        return ErrorCode::OutOfMemory;
+    }
     static SRes decodeHeader(const CSzAr* db, UInt32 folder, UInt64 dataPosition, Byte* output, size_t outputSize,
                              void* context) {
         try {
@@ -511,7 +1290,7 @@ class Z7zReader : public ArchiveReader {
     // The C parser supplies bounded metadata; codecs and filters remain modern
     // C++ objects backed by the existing C algorithms.
     auto decodeFolder(const CSzAr& db, UInt32 folderIndex, UInt64 dataPosition, bool header = false,
-                      IArchiveExtractCallback* callback = nullptr) -> Result<std::vector<Byte>> {
+                      IArchiveExtractCallback* callback = nullptr, std::vector<Byte>* preloaded = nullptr) -> Result<std::vector<Byte>> try {
         FolderProgress progress(callback);
         if (folderIndex >= db.NumFolders)
             return ErrorCode::InvalidArg;
@@ -553,10 +1332,25 @@ class Z7zReader : public ArchiveReader {
                 return ErrorCode::DataError;
             sources[folder.PackStreams[i]].pack = (Int32)i;
         }
+        std::vector<UInt32> packRefs(folder.NumPackStreams, 0), outputRefs(folder.NumCoders, 0);
+        for (const auto& source : sources) {
+            if (source.coder >= 0)
+                ++outputRefs[(UInt32)source.coder];
+            else if (source.pack >= 0)
+                ++packRefs[(UInt32)source.pack];
+        }
+        if (folder.UnpackStream >= folder.NumCoders)
+            return ErrorCode::DataError;
+        ++outputRefs[folder.UnpackStream]; // Retain the final output for CRC and the caller.
         std::vector<std::vector<Byte>> packed(folder.NumPackStreams), outputs(folder.NumCoders);
         std::vector<bool> loaded(folder.NumPackStreams, false);
         std::vector<Byte> state(folder.NumCoders, 0);
-        auto streamSize = _stream->size();
+        if (preloaded) {
+            if (folder.NumPackStreams != 1) return ErrorCode::Unsupported;
+            packed[0] = std::move(*preloaded);
+            loaded[0] = true;
+        }
+        auto streamSize = preloaded ? Result<UInt64>{UInt64{0}} : _stream->size();
         if (!streamSize)
             return streamSize.error();
         auto unpackSize = [&](UInt32 coder) {
@@ -569,7 +1363,7 @@ class Z7zReader : public ArchiveReader {
                 return {};
             state[index] = 1;
             const auto& coder = folder.Coders[index];
-            std::vector<const std::vector<Byte>*> inputs;
+            std::vector<std::vector<Byte>*> inputs;
             for (UInt32 stream = inputStart[index]; stream < inputStart[index + 1]; ++stream) {
                 const auto& source = sources[stream];
                 if (source.coder >= 0) {
@@ -605,8 +1399,16 @@ class Z7zReader : public ArchiveReader {
                     return ErrorCode::DataError;
             }
             UInt64 expected = unpackSize(index);
-            if (expected > SIZE_MAX)
+            if (expected > SIZE_MAX || expected > std::vector<Byte>().max_size())
                 return ErrorCode::OutOfMemory;
+            auto configureDecoder = [&](codec::ICoder& decoder) -> VoidResult {
+                if (!preloaded && !header && expected >= (UInt64{1} << 20)) {
+                    Z7_TRY(decoder.setNumThreads(std::max(1u, std::thread::hardware_concurrency())));
+                    if constexpr (sizeof(size_t) == 8)
+                        Z7_TRY(decoder.setMemLimit(UInt64{4} << 30));
+                }
+                return {};
+            };
             auto& result = outputs[index];
             const bool aesCoder = coder.MethodID == 0x6F10701;
             Z7_TRY(
@@ -618,6 +1420,7 @@ class Z7zReader : public ArchiveReader {
                 if (!decoder)
                     return ErrorCode::Unsupported;
                 Z7_TRY(decoder->setDecoderProperties(properties + coder.PropsOffset, coder.PropsSize));
+                Z7_TRY(configureDecoder(*decoder));
                 std::unique_ptr<io::MemoryReader> readers[4];
                 codec::ICoder::code2_streams streams{};
                 std::optional<UInt64> inputSizes[4], outputSizes[]{expected};
@@ -626,7 +1429,7 @@ class Z7zReader : public ArchiveReader {
                     streams.inStreams[i] = readers[i].get();
                     inputSizes[i] = inputs[i]->size();
                 }
-                io::MemoryWriter output;
+                io::MemoryWriter output(static_cast<size_t>(expected));
                 streams.numInStreams = 4;
                 streams.numOutStreams = 1;
                 streams.outStreams[0] = &output;
@@ -636,8 +1439,16 @@ class Z7zReader : public ArchiveReader {
                 if (inputs.size() != 1)
                     return ErrorCode::Unsupported;
                 const auto& input = *inputs[0];
+                auto takeInput = [&]() -> std::vector<Byte> {
+                    const auto& source = sources[inputStart[index]];
+                    const UInt32 refs = source.coder >= 0 ? outputRefs[(UInt32)source.coder]
+                                                         : packRefs[(UInt32)source.pack];
+                    if (refs == 1)
+                        return std::move(*inputs[0]);
+                    return input;
+                };
                 if (coder.MethodID == 0)
-                    result = input;
+                    result = takeInput();
                 else if (coder.MethodID == 0x6F10701) {
                     if (_password.empty())
                         return ErrorCode::PasswordRequired;
@@ -647,7 +1458,7 @@ class Z7zReader : public ArchiveReader {
                     auto password = text::passwordBytes(_password);
                     Byte key[k7zAesKeySize];
                     Z7_TRY(deriveKey(aes, password.data(), password.size(), key, callback ? &progress : nullptr));
-                    result = input;
+                    result = takeInput();
                     Z7_TRY(progress.begin(ExtractPhase::Decrypting, result.size()));
                     Z7_TRY(aesCbcDecrypt(result.data(), result.size(), key, aes, callback ? &progress : nullptr));
                     if (expected > result.size())
@@ -656,21 +1467,28 @@ class Z7zReader : public ArchiveReader {
                 } else if (coder.MethodID == 3 || coder.MethodID == 0x0A || coder.MethodID == 0x0B ||
                            coder.MethodID == 0x3030103 || coder.MethodID == 0x3030205 || coder.MethodID == 0x3030401 ||
                            coder.MethodID == 0x3030501 || coder.MethodID == 0x3030701 || coder.MethodID == 0x3030805) {
-                    result = input;
+                    result = takeInput();
                     Z7_TRY(applyBranchFilter(coder.MethodID, properties + coder.PropsOffset, coder.PropsSize, result));
                 } else {
                     auto decoder = core::CodecRegistry::instance().createDecoder(coder.MethodID);
                     if (!decoder)
                         return ErrorCode::Unsupported;
                     Z7_TRY(decoder->setDecoderProperties(properties + coder.PropsOffset, coder.PropsSize));
+                    Z7_TRY(configureDecoder(*decoder));
                     io::MemoryReader reader(input);
-                    io::MemoryWriter output;
+                    io::MemoryWriter output(static_cast<size_t>(expected));
                     Z7_TRY(decoder->code(reader, output, input.size(), expected, callback ? &progress : nullptr));
                     result = output.takeBuffer();
                 }
             }
             if (result.size() != expected)
                 return ErrorCode::DataError;
+            for (UInt32 stream = inputStart[index]; stream < inputStart[index + 1]; ++stream) {
+                const auto& source = sources[stream];
+                auto& refs = source.coder >= 0 ? outputRefs[(UInt32)source.coder] : packRefs[(UInt32)source.pack];
+                if (--refs == 0)
+                    std::vector<Byte>().swap(*inputs[stream - inputStart[index]]);
+            }
             Z7_TRY(progress.report(expected));
             state[index] = 2;
             return {};
@@ -691,6 +1509,8 @@ class Z7zReader : public ArchiveReader {
             CrcCalc(decoded.data(), decoded.size()) != db.FolderCRCs.Vals[folderIndex])
             return encrypted ? ErrorCode::WrongPassword : ErrorCode::CRCError;
         return std::move(decoded);
+    } catch (const std::bad_alloc&) {
+        return ErrorCode::OutOfMemory;
     }
 
     // Write the portion of decoded folder data belonging to a specific file
@@ -796,7 +1616,6 @@ class Z7zReader : public ArchiveReader {
                               codec::IProgress* progress) -> VoidResult {
         if (size % AES_BLOCK_SIZE)
             return ErrorCode::DataError;
-        AesGenTables();
         // Buffer: AES_NUM_IVMRK_WORDS + 4 extra words for key schedule
         constexpr unsigned kAesWords = AES_NUM_IVMRK_WORDS + 4;
         std::vector<Byte> aesAligned(kAesWords * sizeof(UInt32) + 16);

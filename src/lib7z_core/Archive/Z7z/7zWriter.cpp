@@ -9,6 +9,7 @@
 #include "lib7z/time/FileTime.h"
 
 #include "../WriterStream.h"
+#include "../CryptoInit.h"
 #include "7zCrc.h"
 #include "Aes.h"
 #include "Alloc.h"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <thread>
 #include <vector>
 #ifdef _WIN32
     #include <wincrypt.h>
@@ -158,7 +160,7 @@ class Z7zWriterImpl : public ArchiveWriter {
             const auto full = _used & ~(SizeT(AES_BLOCK_SIZE) - 1);
             if (full == 0)
                 return {};
-            AesCbc_Encode(_aes, _buffer, full / AES_BLOCK_SIZE);
+            g_AesCbc_Encode(_aes, _buffer, full / AES_BLOCK_SIZE);
             Z7_TRY(_out.writeExact(_buffer, full));
             _used -= full;
             std::memmove(_buffer, _buffer + full, _used);
@@ -171,7 +173,6 @@ class Z7zWriterImpl : public ArchiveWriter {
             Byte key[kAesKeySize];
             const auto bytes = text::passwordBytes(password);
             deriveKey(bytes.data(), bytes.size(), salt, kAesSaltSize, key);
-            AesGenTables();
             Aes_SetKey_Enc(_aes + 4, key, kAesKeySize);
             AesCbc_Init(_aes, iv);
         }
@@ -230,6 +231,7 @@ class Z7zWriterImpl : public ArchiveWriter {
     }
 
     static void deriveKey(const Byte* password, SizeT passwordSize, const Byte* salt, SizeT saltSize, Byte* key) {
+        prepareArchiveCrypto();
         const unsigned numCyclesPower = 19;
         const unsigned kUnrPow = 6;
         UInt32 numUnroll = (1u << kUnrPow);
@@ -326,10 +328,6 @@ class Z7zWriterImpl : public ArchiveWriter {
                     method = 0x21;
                 else if (value == "lzma")
                     method = 0x30101;
-                else if (value == "ppmd")
-                    method = 0x30401;
-                else if (value == "bzip2")
-                    method = 0x40202;
                 else
                     return ErrorCode::Unsupported;
                 continue;
@@ -457,12 +455,15 @@ class Z7zWriterImpl : public ArchiveWriter {
                 if (!encoder)
                     return ErrorCode::Unsupported;
                 std::vector<codec::CoderProperty> properties{{codec::CoderPropID::Level, UInt32(_level)}};
-                const bool lzma = pack.method == 0x21 || pack.method == 0x30101;
-                if (lzma && _threads)
+                if (pack.method == 0x21)
+                    properties.push_back({codec::CoderPropID::NumThreads,
+                                          _threads ? _threads : std::max(1u, std::thread::hardware_concurrency())});
+                else if (pack.method == 0x30101 && _threads)
                     properties.push_back({codec::CoderPropID::NumThreads, std::min(_threads, UInt32{2})});
-                if (_dictionarySize && (lzma || pack.method == 0x30401))
-                    properties.push_back({lzma ? codec::CoderPropID::DictionarySize : codec::CoderPropID::UsedMemorySize,
-                                          _dictionarySize});
+                else if (_threads)
+                    properties.push_back({codec::CoderPropID::NumThreads, _threads});
+                if (_dictionarySize)
+                    properties.push_back({codec::CoderPropID::DictionarySize, _dictionarySize});
                 Z7_TRY(encoder->setProperties(properties.data(), properties.size()));
                 Z7_TRY(encoder->code(source, target, expected, {}, &progress));
                 io::MemoryWriter encodedProperties;
@@ -586,14 +587,12 @@ class Z7zWriterImpl : public ArchiveWriter {
                 if (!pack.method)
                     h.insert(h.end(), {1, 0});
                 else {
-                    const Byte idSize = pack.method <= 0xFF ? 1 : 3;
-                    h.push_back(idSize | (pack.properties.empty() ? 0 : 0x20));
-                    for (int shift = (idSize - 1) * 8; shift >= 0; shift -= 8)
-                        h.push_back(static_cast<Byte>(pack.method >> shift));
-                    if (!pack.properties.empty()) {
-                        writeVarInt(h, pack.properties.size());
-                        h.insert(h.end(), pack.properties.begin(), pack.properties.end());
-                    }
+                    if (pack.method == 0x21)
+                        h.insert(h.end(), {0x21, 0x21});
+                    else
+                        h.insert(h.end(), {0x23, 3, 1, 1}); // LZMA
+                    writeVarInt(h, pack.properties.size());
+                    h.insert(h.end(), pack.properties.begin(), pack.properties.end());
                 }
                 if (pack.encrypted) {
                     writeVarInt(h, 1);

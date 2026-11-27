@@ -143,7 +143,7 @@ class Lzma2Decoder : public ICoder {
             return ErrorCode::InvalidArg;
 
         if (!_dec) {
-            _dec = Lzma2DecMt_Create(&g_Alloc, &g_MidAlloc);
+            _dec = Lzma2DecMt_Create(&g_Alloc, &g_BigAlloc);
             if (!_dec)
                 return ErrorCode::OutOfMemory;
         }

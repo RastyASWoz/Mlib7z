@@ -4,11 +4,15 @@
 
 #include "../HandlerUtil.h"
 
+#include <algorithm>
+#include <thread>
+
 namespace lib7z::archive {
 namespace {
 
 class Bz2Writer : public ArchiveWriter {
     UInt32 _level = 9;
+    UInt32 _threads = 0;
 
   public:
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 count) -> VoidResult override {
@@ -18,6 +22,11 @@ class Bz2Writer : public ArchiveWriter {
                 if (!level || *level > 9)
                     return ErrorCode::InvalidArg;
                 _level = *level;
+            } else if (names[i] == "mt") {
+                if (const auto* t = std::get_if<UInt32>(&values[i]))
+                    _threads = *t;
+                else if (const auto* b = std::get_if<bool>(&values[i]))
+                    _threads = *b ? 0 : 1;
             }
         }
         return {};
@@ -38,8 +47,10 @@ class Bz2Writer : public ArchiveWriter {
         auto encoder = core::CodecRegistry::instance().createEncoder(0x40202);
         if (!encoder)
             return ErrorCode::Unsupported;
+        const UInt32 threads = _threads > 0 ? _threads : std::max(1u, std::thread::hardware_concurrency());
         const codec::CoderProperty level{codec::CoderPropID::Level, _level};
         Z7_TRY(encoder->setProperties(&level, 1));
+        Z7_TRY(encoder->setNumThreads(threads));
         Z7_TRY(encoder->code(*in, *out, {}, {}, cb));
         return cb->setOperationResult(0);
     }

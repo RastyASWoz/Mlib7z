@@ -1,6 +1,15 @@
 /* Alloc.c -- Memory allocation functions
 : Igor Pavlov : Public domain */
 
+/* Expose POSIX allocation and Linux madvise in the C90 translation unit. */
+#if defined(__linux__)
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200112L
+#endif
+#endif
 #include "Precomp.h"
 
 #ifdef _WIN32
@@ -256,13 +265,15 @@ void MidFree(void *address)
 
 extern
 size_t g_LargePageSize;
-size_t g_LargePageSize = 0;
+size_t g_LargePageSize = (size_t)1 << 21;
 extern
 size_t g_LargePageThresholdMin;
-size_t g_LargePageThresholdMin = 0;
+size_t g_LargePageThresholdMin = ((size_t)1 << 21) - 1;
 extern
 UInt32 g_LargePageFlags;
 UInt32 g_LargePageFlags = 0;
+
+static LONG volatile g_LargePagesDisabled = 0;
 
 void *BigAlloc(size_t size)
 {
@@ -274,17 +285,19 @@ void *BigAlloc(size_t size)
   #ifdef Z7_LARGE_PAGES
   {
     const size_t ps = g_LargePageSize - 1;
-    if (ps < (1u << 30) && size > g_LargePageThresholdMin)
+    if (InterlockedCompareExchange(&g_LargePagesDisabled, 0, 0) == 0 &&
+        ps < (1u << 30) && size > g_LargePageThresholdMin)
     {
       const size_t size2 = (size + ps) & ~ps;
       if (size2 >= size)
       {
-        void *p = VirtualAlloc(NULL, size2, MEM_COMMIT | MY_MEM_LARGE_PAGES, PAGE_READWRITE);
+        void *p = VirtualAlloc(NULL, size2, MEM_RESERVE | MEM_COMMIT | MY_MEM_LARGE_PAGES, PAGE_READWRITE);
         if (p)
         {
           PRINT_ALLOC("Alloc-BM ", g_allocCountMid, size2, p)
           return p;
         }
+        InterlockedExchange(&g_LargePagesDisabled, 1);
         if (g_LargePageFlags & Z7_LARGE_PAGES_FLAG_FAIL_STOP)
           return p;
       }
@@ -522,7 +535,7 @@ size_t g_LargePageSize;
 size_t g_LargePageSize = LARGE_PAGE_SIZE_DEFAULT;
 extern
 size_t g_LargePageThresholdMin;
-size_t g_LargePageThresholdMin = LARGE_PAGE_SIZE_DEFAULT / 2;
+size_t g_LargePageThresholdMin = LARGE_PAGE_SIZE_DEFAULT ? LARGE_PAGE_SIZE_DEFAULT - 1 : 0;
 extern
 UInt32 g_LargePageFlags;
 UInt32 g_LargePageFlags = 0;

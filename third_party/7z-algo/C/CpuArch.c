@@ -466,6 +466,11 @@ BoolInt CPU_IsSupported_SSSE3(void)
   return (BoolInt)(x86cpuid_Func_1_ECX() >> 9) & 1;
 }
 
+BoolInt CPU_IsSupported_PCLMUL(void)
+{
+  return (BoolInt)(x86cpuid_Func_1_ECX() >> 1) & 1;
+}
+
 BoolInt CPU_IsSupported_SSE41(void)
 {
   return (BoolInt)(x86cpuid_Func_1_ECX() >> 19) & 1;

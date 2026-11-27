@@ -17,6 +17,8 @@ class ProgressState {
 
     explicit ProgressState(ProgressCallback callback) : _callback(std::move(callback)) {}
 
+    auto hasCallback() const -> bool { return static_cast<bool>(_callback); }
+
     auto error() const -> ErrorCode { return _error; }
 
     auto report() -> VoidResult {

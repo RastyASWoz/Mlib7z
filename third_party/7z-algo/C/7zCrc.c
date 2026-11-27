@@ -75,6 +75,67 @@ static UInt32 Z7_FASTCALL Z7_CRC_UPDATE_T1_FUNC_NAME(UInt32 v, const void *data,
 
 #endif // Z7_CRC_HW_FORCE
 
+/* Four independent reflected IEEE polynomial lanes. Constants are x^n mod P. */
+#if defined(MY_CPU_X86_OR_AMD64) && defined(MY_CPU_LE) && Z7_CRC_NUM_TABLES_USE != 1
+#define Z7_CRC_PCLMUL
+#include <wmmintrin.h>
+#include <smmintrin.h>
+#if defined(__GNUC__) || defined(__clang__)
+#define CRC_PCL_TARGET __attribute__((target("sse4.1,pclmul")))
+#else
+#define CRC_PCL_TARGET
+#endif
+static BoolInt g_CrcPclmul;
+CRC_PCL_TARGET
+static UInt32 Z7_FASTCALL CrcUpdate_Pclmul(UInt32 crc, const void *data, size_t size)
+{
+  const Byte *p = (const Byte *)data;
+  __m128i a, b, c, d, k, t;
+  if (size < 64)
+    return FUNC_NAME_LE(crc, data, size, g_CrcTable);
+  a = _mm_xor_si128(_mm_loadu_si128((const __m128i *)(const void *)p), _mm_cvtsi32_si128((int)crc));
+  b = _mm_loadu_si128((const __m128i *)(const void *)(p + 16));
+  c = _mm_loadu_si128((const __m128i *)(const void *)(p + 32));
+  d = _mm_loadu_si128((const __m128i *)(const void *)(p + 48));
+  k = _mm_set_epi64x(0x1c6e41596, 0x154442bd4);
+  p += 64;
+  size -= 64;
+  while (size >= 64)
+  {
+#define CRC_FOLD(v, off) v = _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(v, k, 0x00), _mm_clmulepi64_si128(v, k, 0x11)), _mm_loadu_si128((const __m128i *)(const void *)(p + off)))
+    CRC_FOLD(a, 0);
+    CRC_FOLD(b, 16);
+    CRC_FOLD(c, 32);
+    CRC_FOLD(d, 48);
+#undef CRC_FOLD
+    p += 64;
+    size -= 64;
+  }
+  k = _mm_set_epi64x(0xccaa009e, 0x1751997d0);
+#define CRC_MERGE(v) a = _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(a, k, 0x00), _mm_clmulepi64_si128(a, k, 0x11)), v)
+  CRC_MERGE(b);
+  CRC_MERGE(c);
+  CRC_MERGE(d);
+  while (size >= 16)
+  {
+    CRC_MERGE(_mm_loadu_si128((const __m128i *)(const void *)p));
+    p += 16;
+    size -= 16;
+  }
+#undef CRC_MERGE
+  /* Fold 128 -> 64, then 64 -> 32, and Barrett-reduce modulo P. */
+  a = _mm_xor_si128(_mm_clmulepi64_si128(a, k, 0x10), _mm_srli_si128(a, 8));
+  k = _mm_set_epi64x(0, 0x163cd6124);
+  t = _mm_and_si128(a, _mm_set_epi32(0, 0, 0, -1));
+  a = _mm_xor_si128(_mm_clmulepi64_si128(t, k, 0), _mm_srli_si128(a, 4));
+  k = _mm_set_epi64x(0x1db710641, 0x1f7011641);
+  t = _mm_clmulepi64_si128(_mm_and_si128(a, _mm_set_epi32(0, 0, 0, -1)), k, 0);
+  t = _mm_clmulepi64_si128(_mm_and_si128(t, _mm_set_epi32(0, 0, 0, -1)), k, 0x10);
+  crc = (UInt32)_mm_extract_epi32(_mm_xor_si128(a, t), 1);
+  return FUNC_NAME_LE(crc, p, size, g_CrcTable);
+}
+#endif
+
 /* ---------- hardware CRC ---------- */
 
 #ifdef MY_CPU_LE
@@ -259,6 +320,10 @@ Z7_NO_INLINE
 #endif
     (UInt32 crc, const void *data, size_t size)
 {
+#ifdef Z7_CRC_PCLMUL
+  if (g_CrcPclmul)
+    return CrcUpdate_Pclmul(crc, data, size);
+#endif
 #if Z7_CRC_NUM_TABLES_USE == 1
     return Z7_CRC_UPDATE_T1_FUNC_NAME(crc, data, size);
 #else // Z7_CRC_NUM_TABLES_USE != 1
@@ -308,6 +373,9 @@ UInt32 g_CrcTable[256 * Z7_CRC_NUM_TABLES_TOTAL];
 void Z7_FASTCALL CrcGenerateTable(void)
 {
   UInt32 i;
+#ifdef Z7_CRC_PCLMUL
+  g_CrcPclmul = CPU_IsSupported_PCLMUL() && CPU_IsSupported_SSE41();
+#endif
   for (i = 0; i < 256; i++)
   {
 #if defined(Z7_CRC_HW_FORCE)
@@ -378,6 +446,10 @@ Z7_CRC_UPDATE_FUNC z7_GetFunc_CrcUpdate(unsigned algo)
 {
   if (algo == 0)
     return &CrcUpdate;
+#ifdef Z7_CRC_PCLMUL
+  if (algo == 128 && g_CrcPclmul)
+    return &CrcUpdate_Pclmul;
+#endif
 
 #if defined(Z7_CRC_HW_USE)
   if (algo == sizeof(CRC_HW_WORD_TYPE) * 8)

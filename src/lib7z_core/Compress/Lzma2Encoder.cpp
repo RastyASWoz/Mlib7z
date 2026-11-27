@@ -73,12 +73,27 @@ namespace lib7z::codec {
 
 class Lzma2Encoder : public ICoder {
     CLzma2EncHandle _enc;
+    // Keep requested properties unnormalized so each input can choose its own
+    // dictionary size, block size and effective block thread count.
     CLzma2EncProps _props;
-    bool _propsSet;
-    UInt64 _expectedDataSize;
+
+    auto configure(std::optional<UInt64> inputSize = {}) -> VoidResult {
+        if (!_enc) {
+            _enc = Lzma2Enc_Create(&g_Alloc, &g_BigAlloc);
+            if (!_enc)
+                return ErrorCode::OutOfMemory;
+        }
+        auto props = _props;
+        props.lzmaProps.reduceSize = inputSize.value_or((UInt64)(Int64)-1);
+        // SetProps normalizes its internal copy using this input's size hint.
+        if (Lzma2Enc_SetProps(_enc, &props) != SZ_OK)
+            return ErrorCode::InvalidArg;
+        Lzma2Enc_SetDataSize(_enc, props.lzmaProps.reduceSize);
+        return {};
+    }
 
   public:
-    Lzma2Encoder() : _enc(nullptr), _propsSet(false), _expectedDataSize((UInt64)(Int64)-1) {
+    Lzma2Encoder() : _enc(nullptr) {
         Lzma2EncProps_Init(&_props);
     }
 
@@ -106,43 +121,26 @@ class Lzma2Encoder : public ICoder {
                 break;
             }
         }
-        Lzma2EncProps_Normalize(&_props);
-        _propsSet = true;
         return {};
     }
 
     auto setNumThreads(UInt32 numThreads) -> VoidResult override {
         _props.numTotalThreads = (int)numThreads;
-        Lzma2EncProps_Normalize(&_props);
-        _propsSet = true;
         return {};
     }
 
     auto writeCoderProperties(io::SequentialWriter& outStream) -> VoidResult override {
-        if (!_enc) {
-            _enc = Lzma2Enc_Create(&g_Alloc, &g_BigAlloc);
-            if (!_enc)
-                return ErrorCode::OutOfMemory;
-            SRes res = Lzma2Enc_SetProps(_enc, &_props);
-            if (res != SZ_OK)
-                return ErrorCode::InvalidArg;
-        }
+        // Advertise the requested dictionary, which also bounds dictionaries
+        // reduced for individual inputs. This remains valid before code() and
+        // when the encoder is reused with a larger or unknown input size.
+        Z7_TRY(configure());
         Byte prop = Lzma2Enc_WriteProperties(_enc);
         return outStream.writeExact(&prop, 1);
     }
 
     auto code(io::SequentialReader& inStream, io::SequentialWriter& outStream, std::optional<UInt64> inSize,
               std::optional<UInt64>, IProgress* progress) -> VoidResult override {
-        if (!_enc) {
-            _enc = Lzma2Enc_Create(&g_Alloc, &g_BigAlloc);
-            if (!_enc)
-                return ErrorCode::OutOfMemory;
-            SRes res = Lzma2Enc_SetProps(_enc, &_props);
-            if (res != SZ_OK)
-                return ErrorCode::InvalidArg;
-        }
-        if (inSize.has_value() && inSize.value() != (UInt64)(Int64)-1)
-            Lzma2Enc_SetDataSize(_enc, inSize.value());
+        Z7_TRY(configure(inSize));
 
         CSeqInStreamAdapter inAdapter;
         CSeqOutStreamAdapter outAdapter;

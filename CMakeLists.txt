@@ -18,6 +18,11 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 # ---- Options ----
+option(MLIB7Z_ENABLE_LTO "Enable Link-Time Optimization (LTCG/LTO) in Release builds" ON)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_compile_definitions(Z7_LARGE_PAGES)
+endif()
+
 option(BUILD_7Z_CLI      "Build the 7z command-line tool" ON)
 option(BUILD_LIB7Z_FFI   "Build the C ABI shared library (lib7z_ffi)" ON)
 option(USE_ASM_OPT       "Use assembly optimizations if available" ON)
@@ -27,7 +32,15 @@ option(Z7_AFFINITY_SUPPORT "Enable CPU affinity support" ON)
 
 detect_asm()
 
-# ---- lib7z_algo: Pure C Algorithm Library (STATIC) ----
+# Enable optional languages in directory scope so their compile rules are also
+# available to the isolated object targets below.
+if(LZMA_DEC_ASM_BACKEND STREQUAL "MASM")
+    enable_language(ASM_MASM)
+elseif(LZMA_DEC_ASM_BACKEND STREQUAL "ARM64")
+    enable_language(ASM)
+endif()
+
+# ---- lib7z_algo: Algorithm Library (STATIC) ----
 # Collect C sources from the isolated algorithm backend
 # Exclude C/Util/ (standalone utilities)
 
@@ -38,23 +51,43 @@ file(GLOB C_ALGO_SOURCES
 list(FILTER C_ALGO_SOURCES EXCLUDE REGEX "/C/Util/")
 list(FILTER C_ALGO_SOURCES EXCLUDE REGEX "test_varint")
 
-# C fallback files that get replaced by ASM when available
-# We compile them as part of the library, and the ASM versions
-# override them at link time via object-level selection
-file(GLOB C_ASM_FALLBACK_SOURCES
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/7zCrcOpt.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/XzCrc64Opt.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/Sha1Opt.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/Sha256Opt.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/Sort.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/AesOpt.c"
-    "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/LzFindOpt.c"
-)
-# These are already in GLOB, but we may need to exclude them when ASM is used
-
 add_library(lib7z_algo STATIC ${C_ALGO_SOURCES})
 set_property(TARGET lib7z_algo PROPERTY EXPORT_NAME algorithms)
 setup_c_compiler(lib7z_algo)
+
+# Only the decoder hot loop uses ASM. Fold its object into the static archive
+# so installed consumers need neither an assembler nor an exported ASM target.
+# Do not apply setup_c_compiler: its C-only options are invalid for ml64.
+set(LZMA_DEC_ASM_DIR "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm")
+if(LZMA_DEC_ASM_BACKEND STREQUAL "MASM")
+    add_library(lib7z_lzma_dec_asm OBJECT "${LZMA_DEC_ASM_DIR}/x86/LzmaDecOpt.asm")
+    target_include_directories(lib7z_lzma_dec_asm PRIVATE "${LZMA_DEC_ASM_DIR}/x86")
+    target_sources(lib7z_algo PRIVATE $<TARGET_OBJECTS:lib7z_lzma_dec_asm>)
+elseif(LZMA_DEC_ASM_BACKEND STREQUAL "ARM64")
+    add_library(lib7z_lzma_dec_asm OBJECT "${LZMA_DEC_ASM_DIR}/arm64/LzmaDecOpt.S")
+    target_include_directories(lib7z_lzma_dec_asm PRIVATE "${LZMA_DEC_ASM_DIR}/arm64")
+    set_property(TARGET lib7z_lzma_dec_asm PROPERTY POSITION_INDEPENDENT_CODE ON)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_options(lib7z_lzma_dec_asm PRIVATE -Wa,--noexecstack -fPIC)
+    endif()
+    target_sources(lib7z_algo PRIVATE $<TARGET_OBJECTS:lib7z_lzma_dec_asm>)
+elseif(LZMA_DEC_ASM_BACKEND STREQUAL "ELF64")
+    set(lzma_dec_object "${CMAKE_CURRENT_BINARY_DIR}/lzma-dec-asm/LzmaDecOpt.o")
+    add_custom_command(OUTPUT "${lzma_dec_object}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/lzma-dec-asm"
+        COMMAND "${LZMA_DEC_ASSEMBLER}" -elf64 -DABI_LINUX
+            "-I${LZMA_DEC_ASM_DIR}/x86" "-Fo${lzma_dec_object}"
+            "${LZMA_DEC_ASM_DIR}/x86/LzmaDecOpt.asm"
+        DEPENDS "${LZMA_DEC_ASM_DIR}/x86/LzmaDecOpt.asm"
+            "${LZMA_DEC_ASM_DIR}/x86/7zAsm.asm" "${LZMA_DEC_ASSEMBLER}"
+        VERBATIM)
+    set_source_files_properties("${lzma_dec_object}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    target_sources(lib7z_algo PRIVATE "${lzma_dec_object}")
+endif()
+if(LZMA_DEC_ASM_BACKEND)
+    set_property(SOURCE "${CMAKE_SOURCE_DIR}/third_party/7z-algo/C/LzmaDec.c"
+        APPEND PROPERTY COMPILE_DEFINITIONS Z7_LZMA_DEC_OPT)
+endif()
 
 # Decoder-only Apple LZFSE backend. Keep its C11 dialect and strict warnings
 # private, and fold the objects into the existing static algorithm library.
@@ -78,12 +111,6 @@ if(Z7_MULTI_THREAD)
     if(Z7_AFFINITY_SUPPORT)
         target_compile_definitions(lib7z_algo PRIVATE Z7_AFFINITY_SUPPORT)
     endif()
-endif()
-
-# LZMA decoder ASM flag — set globally so LzmaDec.c gets compiled with it
-if(Z7_LZMA_DEC_OPT AND (HAS_X64_ASM OR HAS_ARM64_ASM))
-    # Note: This will be configured later per source file
-    message(STATUS "LZMA decoder ASM optimization enabled")
 endif()
 
 # Windows-specific

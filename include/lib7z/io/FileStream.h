@@ -42,6 +42,7 @@ class FileOutStream : public RandomAccessWriter {
     auto createAlways(const char* path) -> VoidResult { return _file.createAlways(path); }
     auto openExisting(const char* path) -> VoidResult { return _file.openExisting(path); }
     auto preallocate(UInt64 length) -> VoidResult { return _file.preallocate(length); }
+    auto setMTime(const FileTime& mTime) -> VoidResult { return _file.setMTime(mTime); }
     auto close() -> void { _file.close(); }
     auto isOpen() const -> bool { return _file.isOpen(); }
 

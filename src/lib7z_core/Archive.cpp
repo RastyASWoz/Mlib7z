@@ -7,6 +7,7 @@
 #include "lib7z/core/FormatDetector.h"
 #include "lib7z/io/ConcatenatedStream.h"
 #include "lib7z/io/FileStream.h"
+#include <cstring>
 #include "lib7z/io/MemoryStream.h"
 #include "lib7z/io/SubStream.h"
 #include "lib7z/mlib7z.hpp"
@@ -21,6 +22,9 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <filesystem>
 #include <iterator>
 #include <limits>
@@ -74,11 +78,11 @@ auto openInput(const lib7z::archive::VolumeResolveResult& resolved)
             Z7_TRY(file->open(path.u8string().c_str()));
             Z7_TRY(stream->append(std::move(file)));
         }
-        return stream;
+        return std::unique_ptr<lib7z::io::RandomAccessReader>(std::move(stream));
     }
     auto file = std::make_unique<lib7z::io::FileInStream>();
     Z7_TRY(file->open(resolved.volumes.front().u8string().c_str()));
-    return file;
+    return std::unique_ptr<lib7z::io::RandomAccessReader>(std::move(file));
 }
 
 class ExtractCallback : public lib7z::archive::IArchiveExtractCallback {
@@ -236,29 +240,114 @@ struct ActiveOutput {
     ~ActiveOutput() { discard(); }
 };
 
+// One writer owns all file operations after submission. Capacity includes the
+// task being executed; recycled buffers keep the allocation footprint bounded.
+class DiskWriteQueue {
+    struct Task {
+        std::shared_ptr<ActiveOutput> output;
+        std::vector<lib7z::Byte> data;
+        std::optional<lib7z::FileTime> mTime;
+        bool finish = false;
+    };
+    std::mutex _mutex;
+    std::condition_variable _ready, _space;
+    std::deque<Task> _tasks;
+    std::vector<std::vector<lib7z::Byte>> _pool;
+    size_t _pending = 0;
+    bool _stop = false;
+    ErrorCode _error = ErrorCode::Ok;
+    std::thread _worker;
+
+    auto run() noexcept -> void {
+        for (;;) {
+            Task task;
+            {
+                std::unique_lock<std::mutex> lock(_mutex);
+                _ready.wait(lock, [&] { return _stop || !_tasks.empty(); });
+                if (_tasks.empty()) return;
+                task = std::move(_tasks.front());
+                _tasks.pop_front();
+            }
+            VoidResult result;
+            try {
+                if (task.finish) {
+                    result = task.output->file.flush();
+                    if (result && task.mTime) result = task.output->file.setMTime(*task.mTime);
+                    task.output->file.close();
+                } else {
+                    result = task.output->file.writeExact(task.data.data(), task.data.size());
+                }
+            } catch (const std::bad_alloc&) { result = ErrorCode::OutOfMemory; }
+              catch (...) { result = ErrorCode::WriteError; }
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                if (!result && _error == ErrorCode::Ok) _error = result.error();
+                if (!task.data.empty()) {
+                    task.data.clear();
+                    // Pre-reserved pool capacity makes this operation non-allocating.
+                    _pool.push_back(std::move(task.data));
+                }
+                --_pending;
+            }
+            _space.notify_all();
+        }
+    }
+  public:
+    DiskWriteQueue() { _pool.reserve(32); _worker = std::thread([this] { run(); }); }
+    ~DiskWriteQueue() {
+        (void)drain();
+        { std::lock_guard<std::mutex> lock(_mutex); _stop = true; }
+        _ready.notify_one();
+        _worker.join();
+    }
+    auto submit(std::shared_ptr<ActiveOutput> output, const lib7z::Byte* data, size_t size,
+                bool finish = false, std::optional<lib7z::FileTime> mTime = {}) -> VoidResult {
+        std::unique_lock<std::mutex> lock(_mutex);
+        _space.wait(lock, [&] { return _pending < 32 || _error != ErrorCode::Ok; });
+        if (_error != ErrorCode::Ok) return _error;
+        Task task;
+        task.output = std::move(output);
+        task.finish = finish;
+        task.mTime = mTime;
+        if (size) {
+            if (!_pool.empty()) { task.data = std::move(_pool.back()); _pool.pop_back(); }
+            task.data.assign(data, data + size);
+        }
+        _tasks.push_back(std::move(task));
+        ++_pending;
+        lock.unlock();
+        _ready.notify_one();
+        return {};
+    }
+    auto drain() -> VoidResult {
+        std::unique_lock<std::mutex> lock(_mutex);
+        _space.wait(lock, [&] { return _pending == 0; });
+        return _error == ErrorCode::Ok ? VoidResult{} : VoidResult{_error};
+    }
+};
+
 class ProgressOutput : public lib7z::io::SequentialWriter {
     std::shared_ptr<ActiveOutput> _output;
+    std::shared_ptr<DiskWriteQueue> _queue;
 
   public:
-    explicit ProgressOutput(std::shared_ptr<ActiveOutput> output) : _output(std::move(output)) {}
+    ProgressOutput(std::shared_ptr<ActiveOutput> output, std::shared_ptr<DiskWriteQueue> queue)
+        : _output(std::move(output)), _queue(std::move(queue)) {}
 
     auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
         Z7_TRY(_output->progress->report());
         lib7z::SizeT written = 0;
         while (written < size) {
-            const auto chunk = std::min(size - written, lib7z::SizeT{64 * 1024});
-            auto result = _output->file.write(data + written, chunk);
-            if (!result)
-                return result.error();
-            if (!*result)
-                return ErrorCode::WriteError;
-            written += *result;
-            Z7_TRY(_output->progress->advance(*result));
+            const auto limit = _output->progress->hasCallback() ? lib7z::SizeT{256 * 1024} : lib7z::SizeT{1 << 20};
+            const auto chunk = std::min(size - written, limit);
+            Z7_TRY(_queue->submit(_output, data + written, chunk));
+            written += chunk;
+            Z7_TRY(_output->progress->advance(chunk));
         }
         return written;
     }
 
-    auto flush() -> VoidResult override { return _output->file.flush(); }
+    auto flush() -> VoidResult override { return _queue->drain(); }
 };
 
 class DiskExtractCallback : public CountingExtractCallback {
@@ -286,6 +375,9 @@ class DiskExtractCallback : public CountingExtractCallback {
     std::vector<LinkItem> _symLinks;
     std::shared_ptr<detail::ProgressState> _progress;
     std::shared_ptr<ActiveOutput> _active;
+    std::shared_ptr<DiskWriteQueue> _queue = std::make_shared<DiskWriteQueue>();
+    std::unordered_set<std::filesystem::path> _verifiedDirs;
+    std::unordered_set<std::filesystem::path> _openedPaths;
     bool _pending = false;
     bool _failed = false;
 
@@ -300,6 +392,7 @@ class DiskExtractCallback : public CountingExtractCallback {
           _progress(std::make_shared<detail::ProgressState>(options.onProgress)) {}
 
     ~DiskExtractCallback() override {
+        (void)_queue->drain();
         if (_active)
             _active->discard();
     }
@@ -356,6 +449,8 @@ class DiskExtractCallback : public CountingExtractCallback {
     }
 
     auto failItem(ErrorCode error) -> VoidResult {
+        auto drained = _queue->drain();
+        if (!drained) error = drained.error();
         if (_active)
             _active->discard();
         _active.reset();
@@ -374,27 +469,30 @@ class DiskExtractCallback : public CountingExtractCallback {
             return failItem(ErrorCode::DataError);
         if (_failed || !_pending)
             return CountingExtractCallback::setOperationResult(result);
-        if (_active) {
-            auto flushed = _active->file.flush();
-            if (!flushed)
-                return failItem(flushed.error());
-            _active->file.close();
-        }
         auto& info = _progress->info;
         info.totalBytesProcessed += info.currentItemTotalBytes - info.currentItemBytes;
         info.currentItemBytes = info.currentItemTotalBytes;
         ++info.completedItems;
-        Z7_TRY(_progress->report());
+        auto reported = _progress->report();
+        if (!reported) return failItem(reported.error());
+        if (_active) {
+            const auto stamp = _options.preserveTimestamps && _pendingMetadata ? _pendingMetadata->mTime : std::optional<lib7z::FileTime>{};
+            _active->committed = true;
+            auto queued = _queue->submit(_active, nullptr, 0, true, stamp);
+            if (!queued) {
+                _active->committed = false;
+                return failItem(queued.error());
+            }
+            if (_pendingMetadata) _pendingMetadata->mTime.reset();
+        }
         if (_pendingLink) {
             auto& links = _pendingLink->metadata.symbolic ? _symLinks : _hardLinks;
             links.push_back(std::move(*_pendingLink));
         } else {
-            if (_pendingMetadata)
+            if (_pendingMetadata && (_pendingMetadata->mTime || _pendingMetadata->posixAttrib || _pendingMetadata->winAttrib))
                 _metadata.push_back(*_pendingMetadata);
             Z7_TRY(CountingExtractCallback::setOperationResult(0));
         }
-        if (_active)
-            _active->committed = true;
         _active.reset();
         _pendingMetadata.reset();
         _pendingLink.reset();
@@ -405,8 +503,10 @@ class DiskExtractCallback : public CountingExtractCallback {
     auto getStream(lib7z::UInt32 index, std::unique_ptr<lib7z::io::SequentialWriter>* output, lib7z::Int32 mode)
         -> VoidResult override {
         Z7_TRY(CountingExtractCallback::getStream(index, output, mode));
-        if (_active)
+        if (_active) {
+            (void)_queue->drain();
             _active->discard();
+        }
         _active.reset();
         _pendingMetadata.reset();
         _pendingLink.reset();
@@ -513,6 +613,7 @@ class DiskExtractCallback : public CountingExtractCallback {
             const bool exists = std::filesystem::exists(nativePath(path), error);
             if (error)
                 return ErrorCode::WriteError;
+            if (exists || !stream.empty()) Z7_TRY(_queue->drain());
             if (exists && _options.overwritePolicy == OverwritePolicy::Skip)
                 return {};
             if (exists && (_options.overwritePolicy == OverwritePolicy::RenameOutput ||
@@ -537,12 +638,18 @@ class DiskExtractCallback : public CountingExtractCallback {
                 }
             }
         }
-        Z7_TRY(checkOutputLinks(path));
-        const auto directory = item.isDir ? path : path.parent_path();
-        if (!directory.empty())
-            std::filesystem::create_directories(nativePath(directory), error);
-        if (error)
-            return ErrorCode::WriteError;
+        const auto directory = (item.isDir ? path : path.parent_path()).lexically_normal();
+        if (!link && !item.isDir && _verifiedDirs.count(directory)) {
+            const auto status = std::filesystem::symlink_status(nativePath(path), error);
+            if (std::filesystem::is_symlink(status)) return ErrorCode::InvalidArg;
+            if (error && error != std::errc::no_such_file_or_directory) return ErrorCode::WriteError;
+            error.clear();
+        } else {
+            Z7_TRY(checkOutputLinks(path));
+            if (!directory.empty()) std::filesystem::create_directories(nativePath(directory), error);
+            if (error) return ErrorCode::WriteError;
+            if (!link) _verifiedDirs.insert(directory);
+        }
         if (link) {
             // Recheck relative symlink targets after RenameOutput changes the link's name.
             if (symbolic && !withinRoot(path.parent_path() / target))
@@ -553,6 +660,7 @@ class DiskExtractCallback : public CountingExtractCallback {
             return {};
         }
         if (!item.isDir) {
+            if (!_openedPaths.insert(path.lexically_normal()).second) Z7_TRY(_queue->drain());
             _active = std::make_shared<ActiveOutput>();
             _active->path = path;
             _active->progress = _progress;
@@ -560,7 +668,7 @@ class DiskExtractCallback : public CountingExtractCallback {
             _active->owned = true;
             if (item.size > 16ull * 1024 * 1024)
                 (void)_active->file.preallocate(item.size);
-            *output = std::make_unique<ProgressOutput>(_active);
+            *output = std::make_unique<ProgressOutput>(_active, _queue);
         }
         _pendingMetadata = PathMetadata{path, item.mTime, item.posixAttrib, item.attrib};
         return {};
@@ -684,6 +792,7 @@ class DiskExtractCallback : public CountingExtractCallback {
 
   public:
     auto finalize() -> VoidResult {
+        Z7_TRY(_queue->drain());
         // Hard links may themselves precede their hard-link targets in the archive.
         while (!_hardLinks.empty()) {
             bool advanced = false;
@@ -974,13 +1083,36 @@ class ArchiveImpl : public Archive {
         auto selected = readerIndices(indices);
         if (!selected)
             return selected.error();
-        CountingExtractCallback callback(*this);
         const auto total = selected->empty() ? count() : selected->size();
         for (size_t position = 0; position < total; ++position) {
             const auto index = selected->empty() ? static_cast<lib7z::UInt32>(position) : (*selected)[position];
             Z7_TRY(checkPassword(index));
-            callback.beginItem(index);
-            Z7_TRY(_reader->extract(&index, 1, 1, &callback));
+        }
+        class TestExtractCallback : public lib7z::archive::IArchiveExtractCallback {
+            ExtractResult _result;
+
+          public:
+            auto getStream(lib7z::UInt32, std::unique_ptr<lib7z::io::SequentialWriter>* output, lib7z::Int32)
+                -> VoidResult override {
+                output->reset();
+                return {};
+            }
+            auto setOperationResult(lib7z::Int32 result) -> VoidResult override {
+                if (result != 0) {
+                    ++_result.errCount;
+                    return ErrorCode::DataError;
+                }
+                ++_result.okCount;
+                return {};
+            }
+            auto result() const -> const ExtractResult& { return _result; }
+        } callback;
+
+        if (total > 0) {
+            Z7_TRY(_reader->extract(selected->empty() ? nullptr : selected->data(),
+                                    selected->empty() ? std::numeric_limits<lib7z::UInt32>::max()
+                                                      : static_cast<lib7z::UInt32>(selected->size()),
+                                    1, &callback));
         }
         return callback.result();
     }
@@ -1106,7 +1238,7 @@ auto openFile(const std::filesystem::path& path, const std::string& password, co
         return res.error();
     }
 
-    return std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password, std::move(resolved.volumes));
+    return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password, std::move(resolved.volumes)));
 }
 
 auto openBuffer(const uint8_t* data, size_t size, const std::string& password, bool allowLocked)
@@ -1141,7 +1273,7 @@ auto openBuffer(const uint8_t* data, size_t size, const std::string& password, b
         return res.error();
     }
 
-    return std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password);
+    return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password));
 }
 
 } // namespace

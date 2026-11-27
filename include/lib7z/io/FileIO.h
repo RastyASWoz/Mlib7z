@@ -63,6 +63,7 @@ class FileWriter {
     auto setEndOfFile() -> VoidResult;
     auto setLength(UInt64 length) -> VoidResult;
     auto preallocate(UInt64 length) -> VoidResult;
+    auto setMTime(const FileTime& mTime) -> VoidResult;
     auto isOpen() const -> bool;
 };
 

@@ -3,6 +3,7 @@
 // POSIX backend: open / read / write
 
 #include "lib7z/io/FileIO.h"
+#include "lib7z/time/FileTime.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -162,7 +163,7 @@ auto FileReader::open(const char* path) -> VoidResult {
     wpath = extendedPath(std::move(wpath));
 
     _impl->handle = CreateFileW(wpath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (_impl->handle == INVALID_HANDLE_VALUE) {
         DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
@@ -504,6 +505,26 @@ auto FileWriter::preallocate(UInt64 length) -> VoidResult {
     const auto position = lseek(_impl->fd, 0, SEEK_SET);
     if (allocated != 0 || position == static_cast<off_t>(-1))
         return ErrorCode::Fail;
+#endif
+    return {};
+}
+
+auto FileWriter::setMTime(const FileTime& mTime) -> VoidResult {
+    if (!_impl->isOpen())
+        return ErrorCode::InvalidArg;
+    const auto ticks = time::toNtfs(mTime);
+    if (!ticks)
+        return {};
+#ifdef _WIN32
+    const FILETIME stamp{static_cast<DWORD>(*ticks), static_cast<DWORD>(*ticks >> 32)};
+    if (!SetFileTime(_impl->handle, nullptr, nullptr, &stamp))
+        return ErrorCode::WriteError;
+#else
+    const auto seconds = static_cast<Int64>(*ticks / time::kTicksPerSecond) - time::kUnixEpochSeconds;
+    const timespec times[2]{{0, UTIME_OMIT},
+        {static_cast<time_t>(seconds), static_cast<long>((*ticks % time::kTicksPerSecond) * 100)}};
+    if (::futimens(_impl->fd, times) != 0)
+        return ErrorCode::WriteError;
 #endif
     return {};
 }

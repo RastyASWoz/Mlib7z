@@ -670,6 +670,7 @@ BoolInt CPU_IsSupported_CMOV(void);
 BoolInt CPU_IsSupported_SSE(void);
 BoolInt CPU_IsSupported_SSE2(void);
 BoolInt CPU_IsSupported_SSSE3(void);
+BoolInt CPU_IsSupported_PCLMUL(void);
 BoolInt CPU_IsSupported_SSE41(void);
 BoolInt CPU_IsSupported_SHA(void);
 BoolInt CPU_IsSupported_SHA512(void);

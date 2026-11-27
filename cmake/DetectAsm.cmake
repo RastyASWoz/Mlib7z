@@ -1,101 +1,89 @@
-# DetectAsm.cmake — 7z refactoring project
-# Detects assembly compiler and selects ASM files per architecture.
-# C fallbacks always exist, so ASM is fully optional.
+# Optional LzmaDec_DecodeReal_3 backends. All other algorithms keep their
+# portable C implementations (including their existing SIMD intrinsics).
+include(CheckLanguage)
 
 function(detect_asm)
-    set(HAS_X86_ASM OFF PARENT_SCOPE)
-    set(HAS_X64_ASM OFF PARENT_SCOPE)
-    set(HAS_ARM64_ASM OFF PARENT_SCOPE)
-    set(ASM_FILES "" PARENT_SCOPE)
+    set(LZMA_DEC_ASM_BACKEND "" PARENT_SCOPE)
 
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
-        set(IS_X64 ON)
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "i[3456]86")
-        set(IS_X86 ON)
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64|arm64")
-        set(IS_ARM64 ON)
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
-        set(IS_ARM ON)
+    if(NOT USE_ASM_OPT OR NOT Z7_LZMA_DEC_OPT)
+        message(STATUS "LzmaDecOpt: pure C branchless fallback (USE_ASM_OPT=${USE_ASM_OPT}, Z7_LZMA_DEC_OPT=${Z7_LZMA_DEC_OPT})")
+        return()
     endif()
 
-    if((IS_X86 OR IS_X64) AND MSVC)
-        # MASM (ml64.exe / ml.exe) — Windows only
-        enable_language(ASM_MASM)
-        set(HAS_X86_ASM ON)
-        if(IS_X86)
-            set(HAS_X86_ASM ON PARENT_SCOPE)
-        elseif(IS_X64)
-            set(HAS_X64_ASM ON PARENT_SCOPE)
-        endif()
-        message(STATUS "ASM: MASM detected — x86/x64 optimized routines enabled")
-    elseif((IS_X86 OR IS_X64) AND (NOT MSVC))
-        # NASM — cross-platform x86 assembler
-        find_program(NASM_EXECUTABLE nasm)
-        if(NASM_EXECUTABLE)
-            enable_language(ASM_NASM)
-            if(IS_X86)
-                set(HAS_X86_ASM ON PARENT_SCOPE)
-            elseif(IS_X64)
-                set(HAS_X64_ASM ON PARENT_SCOPE)
+    # A Windows host's processor is not necessarily the build target. Prefer
+    # explicit MSVC target information, even for unsupported targets like ARM64EC.
+    set(target_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    if(MSVC)
+        foreach(platform_var IN ITEMS CMAKE_GENERATOR_PLATFORM CMAKE_VS_PLATFORM_NAME CMAKE_C_COMPILER_ARCHITECTURE_ID)
+            if(NOT "${${platform_var}}" STREQUAL "")
+                string(REGEX REPLACE ",.*$" "" target_arch "${${platform_var}}")
+                break()
             endif()
-            message(STATUS "ASM: NASM found — x86/x64 optimized routines enabled")
-        else()
-            message(STATUS "ASM: NASM not found — using C fallbacks for x86/x64")
+        endforeach()
+    elseif(APPLE AND CMAKE_OSX_ARCHITECTURES)
+        # A single ARM64 object cannot serve an x64 or universal Apple build.
+        set(target_arch "${CMAKE_OSX_ARCHITECTURES}")
+    endif()
+    string(TOLOWER "${target_arch}" target_arch)
+    set(is_x64 OFF)
+    set(is_arm64 OFF)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        if(target_arch MATCHES "^(x86_64|amd64|x64)$")
+            set(is_x64 ON)
+        elseif(target_arch MATCHES "^(aarch64|arm64)$")
+            set(is_arm64 ON)
         endif()
     endif()
 
-    if(IS_ARM64 OR IS_ARM)
-        # GAS (.S files) — Linux/macOS standard
-        enable_language(ASM)
-        set(HAS_ARM64_ASM ON PARENT_SCOPE)
-        message(STATUS "ASM: GAS — ARM/ARM64 optimized routines enabled")
-    endif()
-
-    set(HAS_X86_ASM ${HAS_X86_ASM} PARENT_SCOPE)
-    set(HAS_X64_ASM ${HAS_X64_ASM} PARENT_SCOPE)
-    set(HAS_ARM64_ASM ${HAS_ARM64_ASM} PARENT_SCOPE)
-endfunction()
-
-# Returns list of ASM source files for the target architecture.
-# If no assembler, returns C fallback sources.
-function(get_asm_sources OUT_VAR)
-    set(ASM_DIR "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm")
-    set(C_SOURCES "")
-
-    if(HAS_X86_ASM OR HAS_X64_ASM)
-        list(APPEND C_SOURCES
-            "${ASM_DIR}/x86/7zCrcOpt.asm"
-            "${ASM_DIR}/x86/XzCrc64Opt.asm"
-            "${ASM_DIR}/x86/Sha1Opt.asm"
-            "${ASM_DIR}/x86/Sha256Opt.asm"
-            "${ASM_DIR}/x86/Sort.asm"
-            "${ASM_DIR}/x86/AesOpt.asm"
-        )
-        if(HAS_X64_ASM)
-            list(APPEND C_SOURCES "${ASM_DIR}/x86/LzFindOpt.asm")
+    if(WIN32 AND MSVC AND is_x64)
+        check_language(ASM_MASM)
+        if(CMAKE_ASM_MASM_COMPILER)
+            set(LZMA_DEC_ASM_BACKEND MASM PARENT_SCOPE)
+            message(STATUS "LzmaDecOpt: enabled MASM x64 backend (${CMAKE_ASM_MASM_COMPILER})")
+            return()
         endif()
-        if(USE_LZMA_DEC_ASM AND HAS_X64_ASM)
-            list(APPEND C_SOURCES "${ASM_DIR}/x86/LzmaDecOpt.asm")
+        set(fallback_reason "MASM assembler unavailable")
+    elseif(NOT MSVC AND is_arm64 AND
+           (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+        check_language(ASM)
+        if(CMAKE_ASM_COMPILER)
+            set(LZMA_DEC_ASM_BACKEND ARM64 PARENT_SCOPE)
+            message(STATUS "LzmaDecOpt: enabled ARM64 ASM backend (${CMAKE_ASM_COMPILER})")
+            return()
         endif()
-    elseif(IS_ARM64 OR IS_ARM)
-        list(APPEND C_SOURCES
-            "${ASM_DIR}/arm64/LzmaDecOpt.S"
-            "${ASM_DIR}/arm64/7zAsm.S"
-        )
-        if(IS_ARM)
-            list(APPEND C_SOURCES
-                "${ASM_DIR}/arm/7zCrcOpt.asm"
-                "${ASM_DIR}/arm/7zAsm.S"
-                "${ASM_DIR}/arm/LzmaDecOpt.S"
-            )
+        set(fallback_reason "ARM64 assembler unavailable")
+    elseif(NOT MSVC AND is_x64 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # These sources use MASM syntax with the Linux x64 calling convention;
+        # NASM cannot assemble them. Validate the actual source and ELF target
+        # before accepting a possibly unrelated program named uasm or asmc.
+        find_program(LZMA_DEC_ASSEMBLER NAMES uasm asmc)
+        set(fallback_reason "uasm/asmc unavailable")
+        if(LZMA_DEC_ASSEMBLER)
+            set(asm_dir "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
+            set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/LzmaDecOpt-check")
+            set(probe_obj "${probe_dir}/LzmaDecOpt.o")
+            file(MAKE_DIRECTORY "${probe_dir}")
+            file(REMOVE "${probe_obj}")
+            execute_process(
+                COMMAND "${LZMA_DEC_ASSEMBLER}" -elf64 -DABI_LINUX
+                    "-I${asm_dir}" "-Fo${probe_obj}" "${asm_dir}/LzmaDecOpt.asm"
+                WORKING_DIRECTORY "${probe_dir}"
+                RESULT_VARIABLE probe_result
+                OUTPUT_QUIET ERROR_QUIET TIMEOUT 15)
+            if(probe_result STREQUAL "0" AND EXISTS "${probe_obj}")
+                file(READ "${probe_obj}" elf_header LIMIT 20 HEX)
+                # ELF64, little endian, relocatable, EM_X86_64.
+                if(elf_header MATCHES "^7f454c46020101[0-9a-f]*01003e00$")
+                    set(LZMA_DEC_ASM_BACKEND ELF64 PARENT_SCOPE)
+                    message(STATUS "LzmaDecOpt: enabled Linux x64 backend (${LZMA_DEC_ASSEMBLER})")
+                    return()
+                endif()
+            endif()
+            set(fallback_reason "uasm/asmc failed the ELF64 LzmaDecOpt assembly check")
         endif()
     else()
-        # C fallbacks — always compiled
-        message(STATUS "ASM: Using C fallback implementations")
+        set(fallback_reason "unsupported target ${CMAKE_SYSTEM_NAME}/${target_arch} (${CMAKE_SIZEOF_VOID_P}-byte pointers)")
     endif()
 
-    # Always compile C fallbacks for unused architectures
-    # These are compiled as part of lib7z_algo
-
-    set(${OUT_VAR} "${C_SOURCES}" PARENT_SCOPE)
+    message(STATUS "LzmaDecOpt: pure C branchless fallback (${fallback_reason})")
 endfunction()

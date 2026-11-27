@@ -216,7 +216,7 @@ class Lzma2Decoder : public ICoder {
         }
 
         if (res != SZ_OK)
-            return ErrorCode::DataError;
+            return fromSRes(res);
         return {};
     }
 };

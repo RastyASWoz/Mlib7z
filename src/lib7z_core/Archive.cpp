@@ -326,6 +326,35 @@ class DiskExtractCallback : public CountingExtractCallback {
         return _progress->report().has_value();
     }
 
+    auto onExtractProgress(lib7z::archive::ExtractPhase phase, lib7z::UInt64 completed, lib7z::UInt64 expected)
+        -> bool override {
+        auto& info = _progress->info;
+        ProgressPhase next = ProgressPhase::None;
+        switch (phase) {
+        case lib7z::archive::ExtractPhase::Reading:
+            next = ProgressPhase::Reading;
+            break;
+        case lib7z::archive::ExtractPhase::Decrypting:
+            next = ProgressPhase::Decrypting;
+            break;
+        case lib7z::archive::ExtractPhase::Decoding:
+            next = ProgressPhase::Decoding;
+            break;
+        case lib7z::archive::ExtractPhase::Writing:
+            next = ProgressPhase::Writing;
+            break;
+        }
+        const auto previous = info.phase == next && completed >= info.phaseBytesWritten ? info.phaseBytesWritten : 0;
+        if (next == ProgressPhase::Reading)
+            info.totalBytesRead += completed - previous;
+        if (next == ProgressPhase::Decoding)
+            info.totalBytesEncoded += completed - previous;
+        info.phase = next;
+        info.phaseBytesWritten = completed;
+        info.phaseBytesExpected = expected;
+        return _progress->report().has_value();
+    }
+
     auto failItem(ErrorCode error) -> VoidResult {
         if (_active)
             _active->discard();
@@ -390,6 +419,9 @@ class DiskExtractCallback : public CountingExtractCallback {
             _progress->info.currentItem = entry->name;
             _progress->info.currentItemBytes = 0;
             _progress->info.currentItemTotalBytes = entry->size;
+            _progress->info.phase = ProgressPhase::Writing;
+            _progress->info.phaseBytesWritten = 0;
+            _progress->info.phaseBytesExpected = entry->size;
             Z7_TRY(_progress->report());
         }
         auto created = createStream(index, output, mode);

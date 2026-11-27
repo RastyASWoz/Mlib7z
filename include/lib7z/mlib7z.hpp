@@ -36,22 +36,22 @@ enum class ErrorPolicy {
     SkipAndContinue // Record failed items and continue extracting.
 };
 
-enum class ProgressPhase { None, Packing, Encoding, Completed };
+enum class ProgressPhase { None, Packing, Encoding, Completed, Reading, Decrypting, Decoding, Writing };
 
 struct ProgressInfo {
     std::string currentItem;
     uint64_t currentItemBytes = 0;
     uint64_t currentItemTotalBytes = 0;
-    uint64_t totalBytesProcessed = 0;
+    uint64_t totalBytesProcessed = 0; // Extraction: file bytes written or completed, excluding decoder work.
     uint64_t totalBytesExpected = 0;
     size_t completedItems = 0;
     size_t totalItems = 0;
-    uint64_t totalBytesRead = 0; // Bytes read from source and intermediate TAR streams.
-    uint64_t totalBytesEncoded = 0; // Bytes consumed by the encoder.
+    uint64_t totalBytesRead = 0; // Source reads; creation also includes intermediate TAR streams.
+    uint64_t totalBytesEncoded = 0; // Encoder input, or decoder output including intermediate coder streams.
     uint64_t totalBytesCompressed = 0; // Bytes reported by the encoder.
-    uint64_t totalBytesWritten = 0; // Extent written to the final archive or volumes.
-    uint64_t phaseBytesExpected = 0;
-    uint64_t phaseBytesWritten = 0; // Includes the intermediate TAR during Packing.
+    uint64_t totalBytesWritten = 0; // Archive extent during creation, file bytes written during extraction.
+    uint64_t phaseBytesExpected = 0; // Zero denotes an indeterminate stage.
+    uint64_t phaseBytesWritten = 0; // Bytes processed in this stage; resets between stages.
     ProgressPhase phase = ProgressPhase::None;
 };
 

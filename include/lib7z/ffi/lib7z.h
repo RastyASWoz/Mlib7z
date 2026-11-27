@@ -39,12 +39,19 @@ typedef enum {
     LIB7Z_ERR_UNSUPPORTED = 4,
     LIB7Z_ERR_INVALID_ARG = 5,
     LIB7Z_ERR_UNEXPECTED_END = 6,
+    LIB7Z_ERR_OUTPUT_EOF = 7,
     LIB7Z_ERR_READ_ERROR = 8,
     LIB7Z_ERR_WRITE_ERROR = 9,
     LIB7Z_ERR_ABORTED = 10,
     LIB7Z_ERR_FAIL = 11,
+    LIB7Z_ERR_THREAD_ERROR = 12,
+    LIB7Z_ERR_ARCHIVE_ERROR = 16,
+    LIB7Z_ERR_NO_ARCHIVE = 17,
     LIB7Z_ERR_WRONG_PASSWORD = 100,
     LIB7Z_ERR_NOT_IMPLEMENTED = 101,
+    LIB7Z_ERR_CLASS_NOT_AVAILABLE = 102,
+    LIB7Z_ERR_INTERNAL_ERROR = 103,
+    LIB7Z_ERR_ACCESS_DENIED = 104,
     LIB7Z_ERR_FILE_NOT_FOUND = 105,
     LIB7Z_ERR_DISK_FULL = 106,
     LIB7Z_ERR_PASSWORD_REQUIRED = 107,
@@ -60,23 +67,27 @@ typedef enum {
     MLIB7Z_PROGRESS_NONE = 0,
     MLIB7Z_PROGRESS_PACKING = 1,
     MLIB7Z_PROGRESS_ENCODING = 2,
-    MLIB7Z_PROGRESS_COMPLETED = 3
+    MLIB7Z_PROGRESS_COMPLETED = 3,
+    MLIB7Z_PROGRESS_READING = 4,
+    MLIB7Z_PROGRESS_DECRYPTING = 5,
+    MLIB7Z_PROGRESS_DECODING = 6,
+    MLIB7Z_PROGRESS_WRITING = 7
 } mlib7z_progress_phase_t;
 
 typedef struct {
     const char* current_item;
     uint64_t current_item_bytes;
     uint64_t current_item_total_bytes;
-    uint64_t total_bytes_processed;
+    uint64_t total_bytes_processed; // Extraction: file bytes written or completed, excluding decoder work.
     uint64_t total_bytes_expected;
     size_t completed_items;
     size_t total_items;
     uint64_t total_bytes_read;
-    uint64_t total_bytes_encoded;
+    uint64_t total_bytes_encoded; // Encoder input, or decoder output including intermediate coder streams.
     uint64_t total_bytes_compressed;
-    uint64_t total_bytes_written;
-    uint64_t phase_bytes_expected;
-    uint64_t phase_bytes_written;
+    uint64_t total_bytes_written; // Archive extent during creation, file bytes written during extraction.
+    uint64_t phase_bytes_expected; // Zero denotes an indeterminate stage.
+    uint64_t phase_bytes_written; // Bytes processed in this stage; resets between stages.
     mlib7z_progress_phase_t phase;
 } mlib7z_progress_info_t;
 

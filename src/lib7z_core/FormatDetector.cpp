@@ -4,6 +4,7 @@
 #include "lib7z/io/Stream.h"
 
 #include "7zCrc.h"
+#include "Archive/Zip/ZipDirectory.h"
 
 #include <algorithm>
 #include <array>
@@ -121,42 +122,8 @@ auto FormatDetector::detectEx(io::RandomAccessReader* reader, const std::string&
             return {"HFS", 0};
     }
 
-    // EOCD has a 22-byte fixed header and at most 65535 bytes of comment.
-    // This also recognizes empty ZIPs and ZIPs with a prepended stub.
-    constexpr SizeT eocdSize = 22;
-    constexpr SizeT maxZipTail = eocdSize + 65535;
-    bool hasZipEocd = false;
-    if (size.value() >= eocdSize) {
-        std::vector<Byte> tail(static_cast<SizeT>(std::min<UInt64>(size.value(), maxZipTail)));
-        if (!readFullyAt(*reader, size.value() - tail.size(), tail.data(), tail.size()))
-            return {};
-        for (SizeT at = tail.size() - eocdSize;; --at) {
-            if (std::memcmp(tail.data() + at, "PK\x05\x06", 4) == 0) {
-                const SizeT commentSize = tail[at + 20] | (SizeT(tail[at + 21]) << 8);
-                if (commentSize == tail.size() - at - eocdSize) {
-                    const UInt64 eocdOffset = size.value() - tail.size() + at;
-                    const UInt64 cdSize = readUInt32(tail.data() + at + 12);
-                    const UInt64 cdOffset = readUInt32(tail.data() + at + 16);
-                    // Some ZIP producers already store physical offsets that
-                    // include the prefix; these need the original stream.
-                    if (cdSize + cdOffset == eocdOffset)
-                        return {"Zip", 0};
-                    if (cdSize + cdOffset < eocdOffset) {
-                        const UInt64 baseOffset = eocdOffset - (cdSize + cdOffset);
-                        std::array<Byte, 4> localHeader{};
-                        if (!readFullyAt(*reader, baseOffset, localHeader.data(), localHeader.size()))
-                            return {};
-                        if (std::memcmp(localHeader.data(), "PK\x03\x04", 4) == 0)
-                            return {"Zip", baseOffset};
-                    }
-                    hasZipEocd = true;
-                    break;
-                }
-            }
-            if (at == 0)
-                break;
-        }
-    }
+    if (auto directory = archive::detail::findZipDirectory(*reader, size.value()))
+        return {"Zip", directory->baseOffset};
 
     // Overlap chunks so a signature or the complete 7z start header can cross
     // a read boundary. Keep memory use bounded independently of file size.
@@ -181,15 +148,11 @@ auto FormatDetector::detectEx(io::RandomAccessReader* reader, const std::string&
                 return {"7z", start + at};
             if (remaining >= 6 && std::memcmp(data, "Rar!\x1A\x07", 6) == 0)
                 return {"Rar", start + at};
-            if (remaining >= 4 && std::memcmp(data, "PK\x03\x04", 4) == 0)
-                return {"Zip", start + at};
         }
         if (lastChunk)
             break;
         start += length - overlap;
     }
-    if (hasZipEocd)
-        return {"Zip", 0};
 
     std::string extension = hintExtension;
     if (!extension.empty() && extension.front() == '.')

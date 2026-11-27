@@ -39,6 +39,11 @@ class ProgressState {
             info.totalBytesExpected += info.currentItemBytes - info.currentItemTotalBytes;
             info.currentItemTotalBytes = info.currentItemBytes;
         }
+        if (info.phase == ProgressPhase::Writing) {
+            info.totalBytesWritten += bytes;
+            info.phaseBytesWritten = info.currentItemBytes;
+            info.phaseBytesExpected = info.currentItemTotalBytes;
+        }
         return report();
     }
 };

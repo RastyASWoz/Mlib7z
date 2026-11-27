@@ -204,6 +204,52 @@ static void testCamouflage(const fs::path& directory, const std::string& format,
     if (hinted)
         checkArchive(*hinted.value(), format);
 
+    if (format == "Zip") {
+        auto get32 = [](const Byte* data) {
+            return UInt32(data[0]) | UInt32(data[1]) << 8 | UInt32(data[2]) << 16 | UInt32(data[3]) << 24;
+        };
+        auto put32 = [](Byte* data, UInt32 value) {
+            for (unsigned i = 0; i < 4; ++i)
+                data[i] = static_cast<Byte>(value >> (i * 8));
+        };
+        const auto end = disguised.size() - 22;
+        const auto central = baseOffset + get32(disguised.data() + end + 16);
+        auto physical = disguised;
+        put32(physical.data() + end + 16, static_cast<UInt32>(central));
+        for (SizeT at = static_cast<SizeT>(central); at < end;) {
+            put32(physical.data() + at + 42, get32(physical.data() + at + 42) + static_cast<UInt32>(baseOffset));
+            const auto* entry = physical.data() + at;
+            at += 46 + (entry[28] | entry[29] << 8) + (entry[30] | entry[31] << 8) + (entry[32] | entry[33] << 8);
+        }
+        physical.resize(physical.size() + 17425, 0xA5);
+        checkDetection(physical, "Zip", 0);
+        auto physicalArchive = mlib7z::Archive::openMemory(physical.data(), physical.size());
+        CHECK(physicalArchive.has_value());
+        if (physicalArchive)
+            checkArchive(*physicalArchive.value(), format);
+
+        for (SizeT trailing : {SizeT{17425}, SizeT{128 * 1024}}) {
+            auto appended = disguised;
+            appended.resize(appended.size() + trailing, 0xA5);
+            // A later empty EOCD must not hide a directory backed by local entries.
+            std::fill_n(appended.data() + appended.size() - 22, 22, Byte{0});
+            std::memcpy(appended.data() + appended.size() - 22, "PK\x05\x06", 4);
+            checkDetection(appended, "Zip", baseOffset);
+            auto openedTail = mlib7z::Archive::openMemory(appended.data(), appended.size());
+            CHECK(openedTail.has_value());
+            if (openedTail)
+                checkArchive(*openedTail.value(), format);
+
+            appended[baseOffset] ^= 1;
+            appended[appended.size() - 22] ^= 1;
+            checkDetection(appended, "", 0);
+            CHECK(!mlib7z::Archive::openMemory(appended.data(), appended.size()));
+        }
+        disguised[central] ^= 1;
+        checkDetection(disguised, "", 0);
+        CHECK(!mlib7z::Archive::openMemory(disguised.data(), disguised.size()));
+    }
+
     const auto renamed = directory / (format + (format == "7z" ? ".zip" : ".7z"));
     writeFile(renamed, archiveBytes);
     auto wrongExtension = mlib7z::Archive::open(renamed);
@@ -215,8 +261,7 @@ static void testCamouflage(const fs::path& directory, const std::string& format,
 int main() {
     testStream();
     CHECK(core::FormatDetector::detectEx(nullptr).format.empty());
-    // ZIPs without an EOCD still use the signature scan rather than an extension.
-    checkDetection({0xFF, 0xD8, 0xFF, 0xE0, 'P', 'K', 3, 4}, "Zip", 4, ".dat");
+    checkDetection({0xFF, 0xD8, 0xFF, 0xE0, 'P', 'K', 3, 4}, "", 0, ".dat");
     TempDirectory directory;
     testCamouflage(directory.path, "7z", "tests/corpus/archives/test_7z.7z", ".mp4");
     testCamouflage(directory.path, "Zip", "tests/corpus/archives/test_zip.zip", ".dat");

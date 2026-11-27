@@ -86,8 +86,17 @@ class IArchiveOpenCallback {
     }
 };
 
+enum class ExtractPhase { Reading, Decrypting, Decoding, Writing };
+
 class IArchiveExtractCallback : public codec::IProgress {
   public:
+    // completed is local to this stage; expected == 0 denotes indeterminate progress.
+    virtual auto onExtractProgress(ExtractPhase phase, UInt64 completed, UInt64 expected) -> bool {
+        (void)phase;
+        (void)expected;
+        return onProgress(nullptr, &completed);
+    }
+
     virtual auto getStream(UInt32 index, std::unique_ptr<io::SequentialWriter>* outStream, Int32 askExtractMode)
         -> VoidResult = 0;
     virtual auto prepareOperation(Int32 askExtractMode) -> VoidResult {

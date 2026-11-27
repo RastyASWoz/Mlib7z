@@ -15,6 +15,7 @@
 #include "7zCrc.h"
 #include "Aes.h"
 #include "Sha1.h"
+#include "ZipDirectory.h"
 
 #include <algorithm>
 #include <cstring>
@@ -26,12 +27,6 @@ namespace {
 
 static constexpr UInt32 kLocalSig = 0x04034B50;
 static constexpr UInt32 kCentralSig = 0x02014B50;
-static constexpr UInt32 kEocdSig = 0x06054B50;
-static constexpr UInt32 kZip64EocdSig = 0x06064B50;
-static constexpr UInt32 kZip64LocatorSig = 0x07064B50;
-static constexpr UInt32 kEocdMinSize = 22;
-static constexpr UInt32 kEocdMaxComment = 65535;
-
 static void zipCryptoUpdate(UInt32& key0, UInt32& key1, UInt32& key2, Byte b) {
     key0 = CRC_UPDATE_BYTE(key0, b);
     key1 = (key1 + (key0 & 0xFF)) * 0x8088405 + 1;
@@ -379,60 +374,13 @@ class ZipReader : public ArchiveReader {
 
   private:
     bool findAndParseEocd() {
-        UInt64 searchSize = std::min<UInt64>(_fileSize, kEocdMaxComment + kEocdMinSize);
-        if (searchSize < kEocdMinSize)
+        auto directory = detail::findZipDirectory(*_stream, _fileSize);
+        if (!directory)
             return false;
-        UInt64 searchStart = _fileSize - searchSize;
-        std::vector<Byte> buffer((SizeT)searchSize);
-        auto result = _stream->readAt(searchStart, buffer.data(), buffer.size());
-        if (!result || result.value() != buffer.size())
-            return false;
-        for (Int64 position = (Int64)searchSize - kEocdMinSize; position >= 0; --position) {
-            const Byte* end = buffer.data() + position;
-            if (GetUi32(end) != kEocdSig)
-                continue;
-            UInt64 endPosition = searchStart + (UInt64)position;
-            if (GetUi16(end + 20) != _fileSize - endPosition - kEocdMinSize)
-                continue;
-            if (GetUi16(end + 4) || GetUi16(end + 6))
-                continue;
-            UInt16 count = GetUi16(end + 10);
-            UInt32 size = GetUi32(end + 12), offset = GetUi32(end + 16);
-            if (count == 0xFFFF || offset == 0xFFFFFFFF || size == 0xFFFFFFFF)
-                return parseZip64Eocd(endPosition);
-            if (GetUi16(end + 8) != count || (UInt64)offset + size != endPosition)
-                continue;
-            return parseCentralDirectory(offset, count, endPosition);
-        }
-        return false;
+        return parseCentralDirectory(directory->offset, directory->count, directory->end, directory->baseOffset);
     }
 
-    bool parseZip64Eocd(UInt64 endPosition) {
-        if (endPosition < 20)
-            return false;
-        Byte locator[20];
-        auto result = _stream->readAt(endPosition - 20, locator, sizeof(locator));
-        if (!result || result.value() != sizeof(locator) || GetUi32(locator) != kZip64LocatorSig ||
-            GetUi32(locator + 4) || GetUi32(locator + 16) != 1)
-            return false;
-        UInt64 recordPosition = GetUi64(locator + 8);
-        if (recordPosition > endPosition - 20 || endPosition - 20 - recordPosition < 56)
-            return false;
-        Byte record[56];
-        result = _stream->readAt(recordPosition, record, sizeof(record));
-        if (!result || result.value() != sizeof(record) || GetUi32(record) != kZip64EocdSig ||
-            GetUi64(record + 4) < 44 || GetUi64(record + 4) > endPosition - 20 - recordPosition - 12 ||
-            GetUi32(record + 16) || GetUi32(record + 20))
-            return false;
-        UInt64 count = GetUi64(record + 32), offset = GetUi64(record + 48), size = GetUi64(record + 40);
-        if (GetUi64(record + 24) != count || offset > recordPosition || size != recordPosition - offset)
-            return false;
-        return parseCentralDirectory(offset, count, recordPosition);
-    }
-
-    bool parseCentralDirectory(UInt64 cdOffset, UInt64 totalEntries, UInt64 centralEnd) {
-        if (totalEntries > UINT32_MAX || totalEntries > _fileSize / 46)
-            return false;
+    bool parseCentralDirectory(UInt64 cdOffset, UInt64 totalEntries, UInt64 centralEnd, UInt64 baseOffset) {
         for (UInt64 i = 0; i < totalEntries; i++) {
             Byte cd[46];
             auto r = _stream->readAt(cdOffset, cd, 46);
@@ -495,6 +443,7 @@ class ZipReader : public ArchiveReader {
                 }
                 offset += size;
             }
+            e.localOffset += baseOffset;
             if (!unicodeName)
                 e.name = text::cp437ToUtf8(e.name);
             e.nameIsUnicode = unicodeName;
@@ -502,7 +451,7 @@ class ZipReader : public ArchiveReader {
             _entries.push_back(std::move(e));
             cdOffset += 46 + nameLen + extraLen + commentLen;
         }
-        return _entries.size() == totalEntries;
+        return _entries.size() == totalEntries && cdOffset == centralEnd;
     }
 
     auto copyData(io::SequentialReader& input, UInt64 size, io::SequentialWriter& out) -> VoidResult {

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <thread>
 
 namespace fs = std::filesystem;
 using namespace mlib7z;
@@ -201,6 +202,97 @@ void testSelectionAndCleanup(const fs::path& root, const fs::path& source, const
     REQUIRE(readFile(root / "continued/second.bin") == payload);
 }
 
+void testSolidProgress(const fs::path& root, size_t fileSize) {
+    const auto first = root / "solid-first.bin";
+    const auto second = root / "solid-second.bin";
+    std::string data(fileSize, '\0');
+    uint32_t random = 1;
+    for (size_t i = 0; i < data.size(); ++i) {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        data[i] = i % 16 < 8 ? static_cast<char>(random) : 0;
+    }
+    writeFile(first, data);
+    writeFile(second, data);
+    const auto path = root / "encrypted-solid.7z";
+    CreateOptions create;
+    create.solid = true;
+    create.password = "solid-progress";
+    create.compressionLevel = 1;
+    create.solidBlockSize = fileSize * 2;
+    REQUIRE(Archive::create(path, std::vector<fs::path>{first, second}, create));
+
+    auto archive = Archive::open(path, create.password);
+    REQUIRE(archive);
+    bool reading = false;
+    bool decrypting = false;
+    bool decoding = false;
+    bool indeterminate = false;
+    bool paused = false;
+    uint64_t written = 0;
+    uint64_t decoded = 0;
+    uint64_t read = 0;
+    ExtractOptions options;
+    options.onProgress = [&](const ProgressInfo& info) {
+        REQUIRE(info.totalBytesProcessed >= written && info.totalBytesEncoded >= decoded &&
+                info.totalBytesRead >= read);
+        written = info.totalBytesProcessed;
+        decoded = info.totalBytesEncoded;
+        read = info.totalBytesRead;
+        if (info.phase == ProgressPhase::Reading)
+            reading |= info.phaseBytesWritten > 0;
+        if (info.phase == ProgressPhase::Decrypting) {
+            decrypting |= info.phaseBytesWritten > 0;
+            indeterminate |= info.phaseBytesExpected == 0;
+        }
+        if (info.phase == ProgressPhase::Decoding && info.phaseBytesWritten > 0 &&
+            info.phaseBytesWritten < info.phaseBytesExpected) {
+            REQUIRE(info.totalBytesProcessed == 0 && info.totalBytesWritten == 0);
+            decoding = true;
+            if (!paused) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                paused = true;
+            }
+        }
+        return true;
+    };
+    const auto output = root / "solid-output";
+    REQUIRE((*archive)->extractAll(output, options));
+    REQUIRE(reading && decrypting && decoding && indeterminate && paused);
+    REQUIRE(written == fileSize * 2 && decoded >= fileSize * 2 && read > 0);
+    REQUIRE(readFile(output / first.filename()) == data && readFile(output / second.filename()) == data);
+
+    for (auto phase : {ProgressPhase::Reading, ProgressPhase::Decrypting, ProgressPhase::Decoding}) {
+        archive = Archive::open(path, create.password);
+        REQUIRE(archive);
+        bool cancelled = false;
+        options.onProgress = [&](const ProgressInfo& info) {
+            if (info.phase == phase && info.phaseBytesWritten > 0)
+                cancelled = true;
+            return !cancelled;
+        };
+        const auto aborted = root / "solid-abort";
+        REQUIRE((*archive)->extractAll(aborted, options).error() == ErrorCode::ProgressAbort);
+        REQUIRE(cancelled && !fs::exists(aborted / first.filename()));
+    }
+#ifdef MLIB7Z_TEST_FFI
+    mlib7z_archive_t handle = nullptr;
+    REQUIRE(mlib7z_open_file(path.u8string().c_str(), create.password.c_str(), &handle) == LIB7Z_OK);
+    const auto callback = [](const mlib7z_progress_info_t* info, void* context) -> int {
+        auto& observed = *static_cast<bool*>(context);
+        if (info->phase == MLIB7Z_PROGRESS_DECODING && info->phase_bytes_written > 0)
+            observed = true;
+        return observed ? 1 : 0;
+    };
+    bool observed = false;
+    const auto status =
+        mlib7z_extract_all_with_progress(handle, (root / "solid-c-abort").u8string().c_str(), callback, &observed);
+    mlib7z_close(handle);
+    REQUIRE(status == LIB7Z_ERR_ABORTED && observed);
+#endif
+}
+
 #ifdef MLIB7Z_TEST_FFI
 struct CObserver {
     Observer observer;
@@ -222,6 +314,20 @@ struct CObserver {
 };
 
 void testC(const fs::path& root, const fs::path& source, const std::string& payload) {
+    const std::pair<lib7z_error_t, ErrorCode> errors[] = {{LIB7Z_ERR_OUTPUT_EOF, ErrorCode::OutputEof},
+                                                          {LIB7Z_ERR_THREAD_ERROR, ErrorCode::ThreadError},
+                                                          {LIB7Z_ERR_ARCHIVE_ERROR, ErrorCode::ArchiveError},
+                                                          {LIB7Z_ERR_NO_ARCHIVE, ErrorCode::NoArchive},
+                                                          {LIB7Z_ERR_CLASS_NOT_AVAILABLE, ErrorCode::ClassNotAvailable},
+                                                          {LIB7Z_ERR_INTERNAL_ERROR, ErrorCode::InternalError},
+                                                          {LIB7Z_ERR_ACCESS_DENIED, ErrorCode::AccessDenied}};
+    for (const auto& error : errors)
+        REQUIRE(static_cast<int>(error.first) == static_cast<int>(error.second));
+    REQUIRE(std::string(lib7z_error_string(LIB7Z_ERR_NO_ARCHIVE)) == "No archive found");
+    mlib7z_archive_t invalid = nullptr;
+    const uint8_t unknown[]{1, 2, 3};
+    REQUIRE(mlib7z_open_memory(unknown, sizeof(unknown), nullptr, &invalid) == LIB7Z_ERR_NO_ARCHIVE);
+    REQUIRE(!invalid);
     const auto path = (root / "ffi.tar").u8string();
     const auto input = source.u8string();
     const char* inputs[]{input.c_str()};
@@ -275,6 +381,7 @@ int main() {
         writeFile(source, payload);
         testFormats(temporary.path, source, payload);
         testSelectionAndCleanup(temporary.path, source, payload);
+        testSolidProgress(temporary.path, 4 * 1024 * 1024);
 #ifdef MLIB7Z_TEST_FFI
         testC(temporary.path, source, payload);
 #endif

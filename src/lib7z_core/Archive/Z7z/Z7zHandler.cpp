@@ -165,7 +165,8 @@ static bool parseAesProps(const Byte* data, SizeT size, AesProps& props) {
     return (props.numCyclesPower <= 24 || props.numCyclesPower == 0x3F);
 }
 
-static void deriveKey(const AesProps& props, const Byte* password, SizeT passwordSize, Byte* key) {
+static auto deriveKey(const AesProps& props, const Byte* password, SizeT passwordSize, Byte* key,
+                      codec::IProgress* progress) -> VoidResult {
     if (props.numCyclesPower == 0x3F) {
         // Simple concatenation: Salt || Password || zeros
         unsigned pos = 0;
@@ -211,11 +212,39 @@ static void deriveKey(const AesProps& props, const Byte* password, SizeT passwor
                 dst += bufBase;
             } while (i < r);
             Sha256_Update(sha, buf, (size_t)bufBase * numUnroll);
+            if ((r & 1023) == 0 && progress && !progress->onProgress(nullptr, nullptr))
+                return ErrorCode::ProgressAbort;
         } while (r < numRounds);
 
         Sha256_Final(sha, key);
     }
+    return {};
 }
+
+class FolderProgress : public codec::IProgress {
+    IArchiveExtractCallback* _callback;
+    ExtractPhase _phase = ExtractPhase::Decoding;
+    UInt64 _expected = 0;
+
+  public:
+    explicit FolderProgress(IArchiveExtractCallback* callback) : _callback(callback) {}
+
+    auto begin(ExtractPhase phase, UInt64 expected) -> VoidResult {
+        _phase = phase;
+        _expected = expected;
+        return report(0);
+    }
+
+    auto report(UInt64 completed) -> VoidResult {
+        if (_callback && !_callback->onExtractProgress(_phase, completed, _expected))
+            return ErrorCode::ProgressAbort;
+        return {};
+    }
+
+    auto onProgress(const UInt64*, const UInt64* output) -> bool override {
+        return report(output && *output != UINT64_MAX ? *output : 0).has_value();
+    }
+};
 
 // ================================================================
 // Z7zReader: ArchiveReader implementation using C/7z.h API
@@ -445,6 +474,8 @@ class Z7zReader : public ArchiveReader {
                 _cachedData = std::move(result.value());
                 _cachedFolder = folderIndex;
             }
+            if (cb && !cb->onExtractProgress(ExtractPhase::Writing, 0, _files[idx].size))
+                return ErrorCode::ProgressAbort;
             Z7_TRY(writeFilePortion(folderIndex, idx, _cachedData, outStream.get(), testMode));
 
             if (cb)
@@ -480,7 +511,8 @@ class Z7zReader : public ArchiveReader {
     // The C parser supplies bounded metadata; codecs and filters remain modern
     // C++ objects backed by the existing C algorithms.
     auto decodeFolder(const CSzAr& db, UInt32 folderIndex, UInt64 dataPosition, bool header = false,
-                      codec::IProgress* progress = nullptr) -> Result<std::vector<Byte>> {
+                      IArchiveExtractCallback* callback = nullptr) -> Result<std::vector<Byte>> {
+        FolderProgress progress(callback);
         if (folderIndex >= db.NumFolders)
             return ErrorCode::InvalidArg;
         CSzFolder folder{};
@@ -531,8 +563,6 @@ class Z7zReader : public ArchiveReader {
             return db.CoderUnpackSizes[db.FoToCoderUnpackSizes[folderIndex] + coder];
         };
         std::function<VoidResult(UInt32)> evaluate = [&](UInt32 index) -> VoidResult {
-            if (progress && !progress->onProgress(nullptr, nullptr))
-                return ErrorCode::ProgressAbort;
             if (index >= folder.NumCoders || state[index] == 1)
                 return ErrorCode::DataError;
             if (state[index] == 2)
@@ -557,9 +587,17 @@ class Z7zReader : public ArchiveReader {
                             dataPosition + start > (UInt64)std::numeric_limits<Int64>::max())
                             return ErrorCode::DataError;
                         packed[pack].resize((SizeT)(end - start));
-                        auto read = _stream->readAt(dataPosition + start, packed[pack].data(), packed[pack].size());
-                        if (!read || read.value() != packed[pack].size())
-                            return ErrorCode::UnexpectedEnd;
+                        Z7_TRY(progress.begin(ExtractPhase::Reading, end - start));
+                        for (SizeT done = 0; done < packed[pack].size();) {
+                            const SizeT chunk = std::min(packed[pack].size() - done, SizeT{1 << 20});
+                            auto read = _stream->readAt(dataPosition + start + done, packed[pack].data() + done, chunk);
+                            if (!read)
+                                return read.error();
+                            if (!*read)
+                                return ErrorCode::UnexpectedEnd;
+                            done += *read;
+                            Z7_TRY(progress.report(done));
+                        }
                         loaded[pack] = true;
                     }
                     inputs.push_back(&packed[pack]);
@@ -570,6 +608,9 @@ class Z7zReader : public ArchiveReader {
             if (expected > SIZE_MAX)
                 return ErrorCode::OutOfMemory;
             auto& result = outputs[index];
+            const bool aesCoder = coder.MethodID == 0x6F10701;
+            Z7_TRY(
+                progress.begin(aesCoder ? ExtractPhase::Decrypting : ExtractPhase::Decoding, aesCoder ? 0 : expected));
             if (coder.MethodID == 0x303011B) {
                 if (inputs.size() != 4)
                     return ErrorCode::DataError;
@@ -589,7 +630,7 @@ class Z7zReader : public ArchiveReader {
                 streams.numInStreams = 4;
                 streams.numOutStreams = 1;
                 streams.outStreams[0] = &output;
-                Z7_TRY(decoder->code2(streams, inputSizes, outputSizes, progress));
+                Z7_TRY(decoder->code2(streams, inputSizes, outputSizes, callback ? &progress : nullptr));
                 result = output.takeBuffer();
             } else {
                 if (inputs.size() != 1)
@@ -605,9 +646,10 @@ class Z7zReader : public ArchiveReader {
                         return ErrorCode::Unsupported;
                     auto password = text::passwordBytes(_password);
                     Byte key[k7zAesKeySize];
-                    deriveKey(aes, password.data(), password.size(), key);
+                    Z7_TRY(deriveKey(aes, password.data(), password.size(), key, callback ? &progress : nullptr));
                     result = input;
-                    Z7_TRY(aesCbcDecrypt(result.data(), result.size(), key, aes));
+                    Z7_TRY(progress.begin(ExtractPhase::Decrypting, result.size()));
+                    Z7_TRY(aesCbcDecrypt(result.data(), result.size(), key, aes, callback ? &progress : nullptr));
                     if (expected > result.size())
                         return ErrorCode::DataError;
                     result.resize((SizeT)expected);
@@ -623,12 +665,13 @@ class Z7zReader : public ArchiveReader {
                     Z7_TRY(decoder->setDecoderProperties(properties + coder.PropsOffset, coder.PropsSize));
                     io::MemoryReader reader(input);
                     io::MemoryWriter output;
-                    Z7_TRY(decoder->code(reader, output, input.size(), expected, progress));
+                    Z7_TRY(decoder->code(reader, output, input.size(), expected, callback ? &progress : nullptr));
                     result = output.takeBuffer();
                 }
             }
             if (result.size() != expected)
                 return ErrorCode::DataError;
+            Z7_TRY(progress.report(expected));
             state[index] = 2;
             return {};
         };
@@ -749,7 +792,8 @@ class Z7zReader : public ArchiveReader {
         }
     }
 
-    static auto aesCbcDecrypt(Byte* data, SizeT size, const Byte* key, const AesProps& props) -> VoidResult {
+    static auto aesCbcDecrypt(Byte* data, SizeT size, const Byte* key, const AesProps& props,
+                              codec::IProgress* progress) -> VoidResult {
         if (size % AES_BLOCK_SIZE)
             return ErrorCode::DataError;
         AesGenTables();
@@ -768,9 +812,14 @@ class Z7zReader : public ArchiveReader {
         Aes_SetKey_Dec(aes + 4, key, k7zAesKeySize);
         AesCbc_Init(aes, iv);
 
-        size_t numBlocks = size / AES_BLOCK_SIZE;
-        if (numBlocks > 0)
-            g_AesCbc_Decode(aes, data, numBlocks);
+        for (SizeT done = 0; done < size;) {
+            const SizeT chunk = std::min(size - done, SizeT{1 << 20});
+            g_AesCbc_Decode(aes, data + done, chunk / AES_BLOCK_SIZE);
+            done += chunk;
+            const UInt64 completed = done;
+            if (progress && !progress->onProgress(nullptr, &completed))
+                return ErrorCode::ProgressAbort;
+        }
 
         return {};
     }

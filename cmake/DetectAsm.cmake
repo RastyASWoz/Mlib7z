@@ -36,13 +36,32 @@ function(detect_asm)
     endif()
 
     if(WIN32 AND MSVC AND is_x64)
-        check_language(ASM_MASM)
-        if(CMAKE_ASM_MASM_COMPILER)
-            set(LZMA_DEC_ASM_BACKEND MASM PARENT_SCOPE)
-            message(STATUS "LzmaDecOpt: enabled MASM x64 backend (${CMAKE_ASM_MASM_COMPILER})")
-            return()
+        # check_language(ASM_MASM) probes in a C-less subproject where CMAKE_CL_64
+        # is unset, causing Ninja/Makefile generators to pick 32-bit `ml` instead
+        # of `ml64.exe`. Locate the matching toolchain's ml64.exe explicitly and
+        # verify it can assemble LzmaDecOpt.asm before enabling ASM_MASM.
+        get_filename_component(_msvc_bin_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+        find_program(LZMA_DEC_ML64 NAMES ml64 ml64.exe HINTS "${_msvc_bin_dir}")
+        set(fallback_reason "ml64.exe unavailable")
+        if(LZMA_DEC_ML64)
+            set(asm_dir "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
+            set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/LzmaDecOpt-check")
+            set(probe_obj "${probe_dir}/LzmaDecOpt.obj")
+            file(MAKE_DIRECTORY "${probe_dir}")
+            file(REMOVE "${probe_obj}")
+            execute_process(
+                COMMAND "${LZMA_DEC_ML64}" /nologo /c "-I${asm_dir}" "-Fo${probe_obj}" "${asm_dir}/LzmaDecOpt.asm"
+                WORKING_DIRECTORY "${probe_dir}"
+                RESULT_VARIABLE probe_result
+                OUTPUT_QUIET ERROR_QUIET TIMEOUT 15)
+            if(probe_result STREQUAL "0" AND EXISTS "${probe_obj}")
+                set(CMAKE_ASM_MASM_COMPILER "${LZMA_DEC_ML64}" CACHE FILEPATH "MASM x64 assembler" FORCE)
+                set(LZMA_DEC_ASM_BACKEND MASM PARENT_SCOPE)
+                message(STATUS "LzmaDecOpt: enabled MASM x64 backend (${LZMA_DEC_ML64})")
+                return()
+            endif()
+            set(fallback_reason "ml64.exe failed the LzmaDecOpt assembly check")
         endif()
-        set(fallback_reason "MASM assembler unavailable")
     elseif(NOT MSVC AND is_arm64 AND
            (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
         check_language(ASM)

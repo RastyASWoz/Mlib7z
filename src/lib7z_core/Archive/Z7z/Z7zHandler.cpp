@@ -825,7 +825,7 @@ class Z7zReader : public ArchiveReader {
             const UInt64 folderUnpackSize = _db.UnpackPositions[_db.FolderToFile[folderIndex + 1]] -
                                             _db.UnpackPositions[_db.FolderToFile[folderIndex]];
 
-            if (_cachedFolder != folderIndex && folderUnpackSize >= kStreamingFolderThreshold) {
+            if (_cachedFolder != folderIndex && folderUnpackSize > kStreamingFolderThreshold) {
                 std::vector<UInt32> batch;
                 batch.reserve(batchEnd - i);
                 for (UInt32 k = i; k < batchEnd; ++k)
@@ -1169,6 +1169,7 @@ class Z7zReader : public ArchiveReader {
         const UInt64 folderExpected = unpackSize(folder.UnpackStream);
 
         FolderProgress progress(callback);
+        Z7_TRY(progress.begin(ExtractPhase::Reading, packSize));
         io::SubReader packReader(*_stream, dataPosition + packStart, packSize);
         io::SequentialReader* activeReader = &packReader;
         UInt64 activeInSize = packSize;

@@ -229,7 +229,7 @@ auto FormatDetector::detectCandidates(io::RandomAccessReader* reader, const std:
         extension.erase(0, 1);
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-    if (extension.empty())
+    if (extension.empty() || !results.empty())
         return results;
 
     const auto* entry = ArchiveRegistry::instance().findByExtension(extension);

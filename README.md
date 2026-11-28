@@ -196,13 +196,11 @@ The project maintains a test suite executed via CTest, covering:
 - Extreme boundary robustness: 0-byte files, truncated headers, and decompression bomb size defense.
 - Standalone regression runner for libFuzzer seeds.
 
-Development validation on 2026-11-28 passed 36 of 37 `common` suites. Known issue: testing a split 7z archive after deleting its final volume can incorrectly report success (`Cli_comprehensive::test_split_volume_archive`).
-
 ---
 
 ## 6. Benchmark and Performance Analysis
 
-Measurements below were taken on **2026-11-28** with the synchronized v1.2.0 source (ReCA commit `1e704d2`) and official **7-Zip 26.01 x64**. Environment: AMD Ryzen 7 9700X (8 cores / 16 threads), Windows 11 x64 (build 26200), MSVC 14.44 Release, LTO enabled, and the MASM x64 LZMA decoder enabled.
+Measurements below were taken on **2026-11-28** with the synchronized v1.2.0 source and official **7-Zip 26.01 x64**. Environment: AMD Ryzen 7 9700X (8 cores / 16 threads), Windows 11 x64 (build 26200), MSVC 14.44 Release, LTO enabled, and the MASM x64 LZMA decoder enabled.
 
 ### 6.1 Codec Benchmark Methodology
 
@@ -210,7 +208,19 @@ Measurements below were taken on **2026-11-28** with the synchronized v1.2.0 sou
 - LZMA uses a **64 KiB dictionary**: `7z b 3 -md16 -mmt1` (repeat with `-mmt4`).
 - Deflate uses `-mm=Deflate:x5` and the **4 MiB + 64 KiB** workload. Mlib7z adds `-md22`; official 7-Zip omits `-md` and the comparison selects row 22 from its 22–25 buffer sweep.
 - Difference = `(Mlib7z / official - 1) × 100%`; positive means higher speed or rating. Codec benchmarks measure in-memory codec work; archive and disk operations are measured separately below.
-- Measurements use the existing development scripts `ReCA/tools/bench_compare.py` and `ReCA/tools/bench_e2e.py`.
+
+The codec comparison launches each executable sequentially and reads its native benchmark output. For LZMA, use the `Avr` speed and rating columns and the `Tot` rating; for Deflate, average the three rows labelled `22:` from each executable. Replace the executable paths below with your Release build and official 7-Zip installation:
+
+```powershell
+$mlib = "E:\path\to\mlib7z\7z.exe"
+$official = "E:\path\to\official-7zip\7z.exe"
+foreach ($threads in 1, 4) {
+    & $mlib b 3 -md16 "-mmt$threads"
+    & $official b 3 -md16 "-mmt$threads"
+    & $mlib b 3 "-mm=Deflate:x5" "-mmt$threads" -md22
+    & $official b 3 "-mm=Deflate:x5" "-mmt$threads"
+}
+```
 
 ### 6.2 Codec Results
 
@@ -246,7 +256,21 @@ Measurements below were taken on **2026-11-28** with the synchronized v1.2.0 sou
 
 ### 6.3 End-to-End Archive Results
 
-One `--scale small` run with synthetic mixed and structured data, including archive parsing, codecs, encryption where indicated, CRC, and disk output for extraction. Throughput uses uncompressed input size. Time ratio = `Mlib7z elapsed / official elapsed`; **below 1.00 is faster**. GZip list/open throughput expresses payload size divided by open time, rather than decompression speed.
+One run with synthetic mixed and structured data, including archive parsing, codecs, encryption where indicated, CRC, and disk output for extraction. Throughput uses uncompressed input size. Time ratio = `Mlib7z elapsed / official elapsed`; **below 1.00 is faster**. GZip list/open throughput expresses payload size divided by open time, rather than decompression speed.
+
+The end-to-end workload is generated before timing:
+
+| Workload | Data and archive settings |
+|---|---|
+| Solid encrypted split 7z | Four 32 MiB files. Each 1 MiB combines 512 KiB of random bytes, a 256 KiB low-entropy transformation, and its reverse. Official 7-Zip creates the archive with `-t7z -m0=lzma2 -mx5 -pBench123 -mhe=on -v60m`. |
+| Independent 7z folders | Sixteen 8 MiB structured files; `-t7z -m0=lzma2:d=4m -ms=off -pBench123 -mx5`. |
+| Small files | 500 files, each containing 4,096 random bytes followed by 200 repetitions of `archive benchmark`; create 7z and ZIP with `-mx5`. |
+| ZIP | Sixteen 4 MiB structured files; `-tzip -mx5`, adding `-mem=AES256 -pBench123` for the encrypted case. |
+| Streams | One 32 MiB structured file; GZip uses Python gzip level 5, while XZ and BZip2 creation uses `-txz -mx5` and `-tbzip2 -mx5`. |
+
+Structured data repeats a 1 MiB block containing random segments and transformed low-entropy bytes, with an 8 KiB patch for each MiB. Both tools receive the same generated files; random bytes are regenerated for each run.
+
+For read/test comparisons, both tools process the same archive created by official 7-Zip, except GZip, which is created with Python. Run `t` for integrity testing, `x -y -o<directory>` for extraction, and `l` for GZip opening/listing, supplying the password where needed. Time each subprocess from launch to exit with `time.perf_counter()`, running official 7-Zip first and Mlib7z second. Data preparation and output verification are outside the timed region; extraction uses separate output directories. XZ/BZip2 compression times each tool's own archive creation instead.
 
 | Scenario | Mlib7z (MiB/s) | Official 7-Zip (MiB/s) | Time ratio |
 |---|---:|---:|---:|

@@ -196,13 +196,11 @@ ctest --test-dir build -C Release --output-on-failure
 - 极端边界鲁棒性：0 字节输入、截断报头、100GiB ZIP64 解压前尺寸拦截防御；
 - 兼容 LLVM libFuzzer 的回归测试入口。
 
-2026-11-28 开发验证中，`common` 测试集通过 36/37 项。已知问题：7z 分卷归档删除最后一卷后，校验可能错误报告成功（`Cli_comprehensive::test_split_volume_archive`）。
-
 ---
 
 ## 6. 基准测试与性能分析 (Benchmark & Performance)
 
-以下数据实测于 **2026-11-28**，使用同步后的 v1.2.0 源码（ReCA 提交 `1e704d2`）与官方 **7-Zip 26.01 x64**。环境：AMD Ryzen 7 9700X（8 核 / 16 线程）、Windows 11 x64（build 26200）、MSVC 14.44 Release，启用 LTO 和 MASM x64 LZMA 解码器。
+以下数据实测于 **2026-11-28**，使用同步后的 v1.2.0 源码与官方 **7-Zip 26.01 x64**。环境：AMD Ryzen 7 9700X（8 核 / 16 线程）、Windows 11 x64（build 26200）、MSVC 14.44 Release，启用 LTO 和 MASM x64 LZMA 解码器。
 
 ### 6.1 编解码基准口径
 
@@ -210,7 +208,19 @@ ctest --test-dir build -C Release --output-on-failure
 - LZMA 使用 **64 KiB 字典**：`7z b 3 -md16 -mmt1`，四线程改为 `-mmt4`。
 - Deflate 使用 `-mm=Deflate:x5`，负载为 **4 MiB + 64 KiB**。Mlib7z 添加 `-md22`；官方不传 `-md`，从其 22–25 缓冲区扫描结果中选取第 22 行对比。
 - 差异 = `(Mlib7z / 官方 - 1) × 100%`，正值表示速度或评分更高。编解码微基准测量内存中的算法性能，实际归档与磁盘操作另列于下表。
-- 测量使用开发仓库现有的 `ReCA/tools/bench_compare.py` 和 `ReCA/tools/bench_e2e.py`。
+
+编解码对比按顺序启动两个可执行文件，读取原生 benchmark 输出。LZMA 取 `Avr` 行的速度与 Rating 列，以及 `Tot` 行的综合 Rating；Deflate 分别取双方三轮标为 `22:` 的结果求平均。将下方路径替换为实际 Release 产物与官方 7-Zip 的位置即可运行：
+
+```powershell
+$mlib = "E:\path\to\mlib7z\7z.exe"
+$official = "E:\path\to\official-7zip\7z.exe"
+foreach ($threads in 1, 4) {
+    & $mlib b 3 -md16 "-mmt$threads"
+    & $official b 3 -md16 "-mmt$threads"
+    & $mlib b 3 "-mm=Deflate:x5" "-mmt$threads" -md22
+    & $official b 3 "-mm=Deflate:x5" "-mmt$threads"
+}
+```
 
 ### 6.2 编解码实测结果
 
@@ -246,7 +256,21 @@ ctest --test-dir build -C Release --output-on-failure
 
 ### 6.3 端到端归档实测结果
 
-使用合成混合数据和结构化数据运行一次 `--scale small`，覆盖归档解析、编解码、标注场景的加密、CRC，以及解压时的磁盘写入。吞吐按未压缩数据量计算；耗时比 = `Mlib7z 耗时 / 官方耗时`，**小于 1.00 表示更快**。GZip 列表/打开的吞吐为载荷大小除以打开耗时，不是解压速度。
+使用合成混合数据和结构化数据运行一次，覆盖归档解析、编解码、标注场景的加密、CRC，以及解压时的磁盘写入。吞吐按未压缩数据量计算；耗时比 = `Mlib7z 耗时 / 官方耗时`，**小于 1.00 表示更快**。GZip 列表/打开的吞吐为载荷大小除以打开耗时，不是解压速度。
+
+端到端负载在计时前生成：
+
+| 负载 | 数据与归档设置 |
+|---|---|
+| 加密 solid 7z 分卷 | 4 个 32 MiB 文件，每 1 MiB 由 512 KiB 随机字节、256 KiB 低熵变换数据及其逆序副本组成。使用官方 7-Zip，以 `-t7z -m0=lzma2 -mx5 -pBench123 -mhe=on -v60m` 创建归档。 |
+| 独立 7z folder | 16 个 8 MiB 结构化文件，参数为 `-t7z -m0=lzma2:d=4m -ms=off -pBench123 -mx5`。 |
+| 小文件 | 500 个文件，每个包含 4,096 字节随机数据及重复 200 次的 `archive benchmark` 文本；以 `-mx5` 创建 7z 和 ZIP。 |
+| ZIP | 16 个 4 MiB 结构化文件，参数为 `-tzip -mx5`，加密场景另加 `-mem=AES256 -pBench123`。 |
+| 单文件流 | 1 个 32 MiB 结构化文件；GZip 使用 Python gzip 级别 5，XZ 与 BZip2 分别使用 `-txz -mx5`、`-tbzip2 -mx5` 创建。 |
+
+结构化数据重复使用一个包含随机片段及低熵变换字节的 1 MiB 块，每 MiB 更新其中 8 KiB。双方使用同一批生成文件，每轮运行重新生成随机字节。
+
+读取/校验对比使用官方 7-Zip 创建的同一个归档，GZip 则由 Python 创建。完整性校验运行 `t`，解压运行 `x -y -o<directory>`，GZip 打开/列表运行 `l`；加密场景传入对应密码。使用 `time.perf_counter()` 测量每个子进程从启动到退出的耗时，先运行官方 7-Zip，再运行 Mlib7z。数据准备与输出校验不计时，解压使用各自独立的输出目录。XZ/BZip2 压缩则分别测量两个工具各自创建归档的耗时。
 
 | 场景 | Mlib7z (MiB/s) | 官方 7-Zip (MiB/s) | 耗时比 |
 |---|---:|---:|---:|

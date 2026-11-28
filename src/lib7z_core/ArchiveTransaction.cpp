@@ -3,6 +3,8 @@
 #include "lib7z/mlib7z.hpp"
 #include "lib7z/time/FileTime.h"
 
+#include "RawArchiveUpdate.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -35,13 +37,46 @@ struct InputFile {
     fs::path path;
     std::string name;
     bool isDir = false;
+    size_t rawIndex = SIZE_MAX;
+    bool renamed = false;
 };
 
 class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
     const std::vector<InputFile>& _files;
+    ProgressCallback _progress;
+    ProgressInfo _info;
 
   public:
-    explicit UpdateCallback(const std::vector<InputFile>& files) : _files(files) {}
+    explicit UpdateCallback(const std::vector<InputFile>& files, ProgressCallback progress)
+        : _files(files), _progress(std::move(progress)) {
+        _info.totalItems = files.size();
+        _info.phase = ProgressPhase::Encoding;
+        for (const auto& file : files) {
+            std::error_code ec;
+            if (!file.isDir) {
+                auto n = fs::file_size(file.path, ec);
+                if (!ec)
+                    _info.totalBytesExpected += n;
+            }
+        }
+    }
+    auto onProgress(const lib7z::UInt64* in, const lib7z::UInt64* out) -> bool override {
+        if (in)
+            _info.totalBytesProcessed = _info.totalBytesRead = _info.totalBytesEncoded = *in;
+        if (out)
+            _info.totalBytesWritten = _info.totalBytesCompressed = *out;
+        return !_progress || _progress(_info);
+    }
+    auto onItemProgress(lib7z::UInt32 index, lib7z::UInt64 bytes, lib7z::UInt32 completed, lib7z::UInt64 in,
+                        lib7z::UInt64 out) -> bool override {
+        if (index < _files.size()) {
+            _info.currentItem = _files[index].name;
+            getArchiveSize(index, &_info.currentItemTotalBytes);
+        }
+        _info.currentItemBytes = bytes;
+        _info.completedItems = completed;
+        return onProgress(&in, &out);
+    }
 
     auto getUpdateItemInfo(lib7z::UInt32 index, lib7z::Int32* newData, lib7z::Int32* newProps, lib7z::UInt32* oldIndex)
         -> VoidResult override {
@@ -60,6 +95,9 @@ class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
             return {};
         auto stream = std::make_unique<lib7z::io::FileInStream>();
         Z7_TRY(stream->open(_files[index].path.u8string().c_str()));
+        _info.currentItem = _files[index].name;
+        if (_progress && !_progress(_info))
+            return ErrorCode::ProgressAbort;
         *input = std::move(stream);
         return {};
     }
@@ -120,6 +158,9 @@ class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
     }
 
     auto setOperationResult(lib7z::Int32 result) -> VoidResult override {
+        ++_info.completedItems;
+        if (_progress && !_progress(_info))
+            return ErrorCode::ProgressAbort;
         return result == 0 ? VoidResult{} : VoidResult{ErrorCode::DataError};
     }
 };
@@ -132,8 +173,7 @@ auto normalizeName(std::string name) -> std::string {
 }
 
 auto validEntryName(const std::string& name) -> bool {
-    if (name.empty() || name.find('\0') != std::string::npos || name.find(':') != std::string::npos ||
-        name.find_first_of("*?") != std::string::npos)
+    if (name.empty() || name.find('\0') != std::string::npos || name.find(':') != std::string::npos)
         return false;
     const auto path = fs::u8path(name);
     if (path.has_root_path())
@@ -242,7 +282,7 @@ auto guarded(Action&& action) -> VoidResult {
 } // namespace
 
 struct ArchiveTransaction::Impl {
-    enum class Kind { Add, Delete, Rename };
+    enum class Kind { Add, Delete, DeleteExact, Rename };
     struct Operation {
         Kind kind;
         fs::path source;
@@ -264,12 +304,7 @@ struct ArchiveTransaction::Impl {
             return pendingError;
         auto result = guarded([&]() -> VoidResult {
             auto normalized = normalizeName(name), renamed = normalizeName(destination);
-            auto checked = normalized;
-            if (kind == Kind::Delete) {
-                std::replace(checked.begin(), checked.end(), '*', '_');
-                std::replace(checked.begin(), checked.end(), '?', '_');
-            }
-            if (!validEntryName(checked) || (kind == Kind::Rename && !validEntryName(renamed)))
+            if (!validEntryName(normalized) || (kind == Kind::Rename && !validEntryName(renamed)))
                 return ErrorCode::InvalidArg;
             if (kind == Kind::Add && source.empty())
                 return ErrorCode::InvalidArg;
@@ -282,12 +317,18 @@ struct ArchiveTransaction::Impl {
         return result;
     }
 
-    auto execute() -> VoidResult {
+    auto execute(bool allowRaw = true) -> VoidResult {
         if (pendingError != ErrorCode::Ok)
             return pendingError;
         if (archivePath.empty() || options.compressionLevel < -1 || options.compressionLevel > 9)
             return ErrorCode::InvalidArg;
 
+        if (options.volumeSize)
+            return ErrorCode::Unsupported;
+        ProgressInfo initial;
+        initial.phase = ProgressPhase::Reading;
+        if (options.onProgress && !options.onProgress(initial))
+            return ErrorCode::ProgressAbort;
         const auto target = fs::absolute(archivePath).lexically_normal();
         auto& registry = lib7z::core::ArchiveRegistry::instance();
         const lib7z::core::ArchiveHandlerEntry* entry = nullptr;
@@ -353,6 +394,17 @@ struct ArchiveTransaction::Impl {
                 return ErrorCode::FileNotFound;
         }
 
+        if (archive && !options.filenameEncoding.empty())
+            Z7_TRY(archive->setEncoding(options.filenameEncoding));
+        rawupdate::Source raw;
+        bool direct = allowRaw && archive && (zip || format == "tar") && raw.load(target, zip, options.onProgress) &&
+                      raw.records.size() == archive->count();
+        if (raw.cancelled)
+            return ErrorCode::ProgressAbort;
+        // TAR renames use the metadata-aware rebuild (long names, PAX and link targets).
+        if (!zip && std::any_of(operations.begin(), operations.end(),
+                                [](const Operation& op) { return op.kind == Kind::Rename; }))
+            direct = false;
         std::vector<std::string> names{"password"};
         std::vector<lib7z::PropertyValue> values{options.password};
         if (options.compressionLevel >= 0) {
@@ -383,10 +435,17 @@ struct ArchiveTransaction::Impl {
         if (archive) {
             // Validate original names before extraction can merge filesystem aliases.
             std::set<std::string, NameLess> originals;
+            const bool addingWithoutPassword =
+                options.password.empty() && std::any_of(operations.begin(), operations.end(),
+                                                        [](const Operation& op) { return op.kind == Kind::Add; });
             for (size_t i = 0; i < archive->count(); ++i) {
                 auto item = archive->item(i);
                 if (!item)
                     return item.error();
+                // Deleting/renaming ciphertext needs no key. New entries must not
+                // silently lose encryption when the caller has not supplied one.
+                if (addingWithoutPassword && item->encrypted)
+                    return ErrorCode::PasswordRequired;
                 auto original = normalizeName(item->name);
                 if (!validEntryName(original))
                     return ErrorCode::InvalidArg;
@@ -396,7 +455,9 @@ struct ArchiveTransaction::Impl {
                 std::string name = original;
                 bool deleted = false, renamed = false;
                 for (const auto& op : operations) {
-                    if (op.kind == Kind::Delete && matches(original, op.name)) {
+                    if ((op.kind == Kind::Delete && matches(original, op.name)) ||
+                        (op.kind == Kind::DeleteExact &&
+                         (original == op.name || original.rfind(op.name + "/", 0) == 0))) {
                         deleted = true;
                         break;
                     }
@@ -410,9 +471,13 @@ struct ArchiveTransaction::Impl {
                     continue;
                 if (!validEntryName(name))
                     return ErrorCode::InvalidArg;
-                files.push_back({extracted / fs::u8path(original), canonicalName(name), item->isDir});
+                files.push_back({extracted / fs::u8path(original), canonicalName(name), item->isDir, i, renamed});
             }
-            Z7_TRY(archive->extractAll(extracted));
+            if (!direct) {
+                ExtractOptions extract;
+                extract.onProgress = options.onProgress;
+                Z7_TRY(archive->extractAll(extracted, extract));
+            }
         }
         // Check rename collisions before additions can replace existing files.
         std::set<std::string, NameLess> destinations;
@@ -457,13 +522,71 @@ struct ArchiveTransaction::Impl {
             return ErrorCode::InvalidArg;
 
         const auto staged = workspace.path() / "archive.tmp";
-        auto output = std::make_unique<lib7z::io::FileOutStream>();
-        Z7_TRY(output->createNew(staged.u8string().c_str()));
-        UpdateCallback callback(files);
-        Z7_TRY(writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback));
+        ProgressInfo ready;
+        if (direct) {
+            const auto copied = [&]() -> VoidResult {
+                std::vector<InputFile> additions;
+                for (const auto& file : files)
+                    if (file.rawIndex == SIZE_MAX)
+                        additions.push_back(file);
+                rawupdate::Source added;
+                if (!additions.empty()) {
+                    const auto addedPath = workspace.path() / "added.tmp";
+                    auto output = std::make_unique<lib7z::io::FileOutStream>();
+                    Z7_TRY(output->createNew(addedPath.u8string().c_str()));
+                    UpdateCallback callback(additions, options.onProgress);
+                    Z7_TRY(writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(additions.size()),
+                                               &callback));
+                    writer.reset();
+                    if (!added.load(addedPath, zip) || added.records.size() != additions.size())
+                        return ErrorCode::DataError;
+                }
+                rawupdate::Output output(options.onProgress);
+                output.info.totalItems = files.size();
+                // Added records are indexed in the order sent to the writer.
+                output.info.totalBytesExpected = raw.prefix;
+                size_t n = 0;
+                for (const auto& file : files)
+                    output.info.totalBytesExpected +=
+                        file.rawIndex == SIZE_MAX ? added.records[n++].length : raw.records[file.rawIndex].length;
+                output.info.phaseBytesExpected = output.info.totalBytesExpected;
+                Z7_TRY(output.stream.createNew(staged.u8string().c_str()));
+                if (zip && raw.prefix)
+                    Z7_TRY(output.copy(raw, 0, raw.prefix));
+                n = 0;
+                for (const auto& file : files) {
+                    const bool fresh = file.rawIndex == SIZE_MAX;
+                    Z7_TRY(output.item(fresh ? added : raw, fresh ? n++ : file.rawIndex, file.name,
+                                       !fresh && file.renamed, file.isDir, zip));
+                }
+                Z7_TRY(output.finish(zip, raw.comment));
+                ready = output.info;
+                return {};
+            }();
+            if (!copied) {
+                if (copied.error() != ErrorCode::Unsupported && copied.error() != ErrorCode::DataError)
+                    return copied.error();
+                // An unusual local extra field or output Zip64 expansion can still
+                // make a validated directory unsuitable for copying. Rebuild safely.
+                writer.reset();
+                archive.reset();
+                raw.stream.close();
+                return execute(false);
+            }
+        } else {
+            auto output = std::make_unique<lib7z::io::FileOutStream>();
+            Z7_TRY(output->createNew(staged.u8string().c_str()));
+            UpdateCallback callback(files, options.onProgress);
+            Z7_TRY(writer->updateItems(std::move(output), static_cast<lib7z::UInt32>(files.size()), &callback));
+        }
+        ready.phase = ProgressPhase::Writing;
+        ready.completedItems = ready.totalItems = files.size();
+        if (options.onProgress && !options.onProgress(ready))
+            return ErrorCode::ProgressAbort;
         // Release readers, writers and their streams before the atomic move.
         writer.reset();
         archive.reset();
+        raw.stream.close();
 #ifdef _WIN32
         if (!MoveFileExW(staged.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return ErrorCode::WriteError;
@@ -473,6 +596,9 @@ struct ArchiveTransaction::Impl {
         if (error)
             return ErrorCode::WriteError;
 #endif
+        ready.phase = ProgressPhase::Completed;
+        if (options.onProgress)
+            options.onProgress(ready);
         return {};
     }
 };
@@ -497,6 +623,10 @@ auto ArchiveTransaction::addFile(const fs::path& sourcePath, const std::string& 
 
 auto ArchiveTransaction::remove(const std::string& pattern) -> VoidResult {
     return _impl ? _impl->queue(Impl::Kind::Delete, {}, pattern) : VoidResult{ErrorCode::InvalidArg};
+}
+
+auto ArchiveTransaction::removeExact(const std::string& path) -> VoidResult {
+    return _impl ? _impl->queue(Impl::Kind::DeleteExact, {}, path) : VoidResult{ErrorCode::InvalidArg};
 }
 
 auto ArchiveTransaction::rename(const std::string& oldName, const std::string& newName) -> VoidResult {

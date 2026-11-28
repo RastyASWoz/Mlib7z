@@ -132,6 +132,8 @@ LIB7Z_API lib7z_error_t mlib7z_set_encoding(mlib7z_archive_t archive, const char
 // Same buffer/length convention as mlib7z_format_name; default encoding is empty.
 LIB7Z_API lib7z_error_t mlib7z_get_encoding(mlib7z_archive_t archive, char* out_buf, size_t* inout_len);
 LIB7Z_API lib7z_error_t mlib7z_item_count(mlib7z_archive_t archive, size_t* out_count);
+LIB7Z_API lib7z_error_t mlib7z_detected_offset(mlib7z_archive_t archive, uint64_t* out_offset);
+LIB7Z_API lib7z_error_t mlib7z_missing_volume(const char* path, size_t* out_index, char* out_name, size_t* inout_len);
 LIB7Z_API lib7z_error_t mlib7z_volume_count(mlib7z_archive_t archive, size_t* out_count);
 // Topology queries require unlocked metadata.
 LIB7Z_API lib7z_error_t mlib7z_root_item_count(mlib7z_archive_t archive, size_t* out_count);
@@ -147,6 +149,7 @@ LIB7Z_API lib7z_error_t mlib7z_item_raw_name(mlib7z_archive_t archive, size_t in
 
 // The caller owns successful output and must use mlib7z_free_memory to release
 // it. Empty output is NULL/0. On failure, outputs are reset to NULL/0.
+LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory_limited(mlib7z_archive_t archive, size_t index, uint64_t max_bytes, uint8_t** out_data, size_t* out_size);
 LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory(mlib7z_archive_t archive, size_t index, uint8_t** out_data,
                                                       size_t* out_size);
 LIB7Z_API void mlib7z_free_memory(uint8_t* data);
@@ -217,6 +220,19 @@ typedef struct {
 } mlib7z_engine_options_t;
 
 LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options);
+
+// Single-use transaction. Options are copied; callback/user_data must remain alive through commit.
+// remove uses a literal path (including descendants), never wildcard matching.
+typedef struct mlib7z_transaction_s* mlib7z_transaction_t;
+LIB7Z_API lib7z_error_t mlib7z_transaction_create(const char* archive_path, const mlib7z_create_options_t* options, mlib7z_transaction_t* out_tx);
+LIB7Z_API lib7z_error_t mlib7z_transaction_create_with_encoding(const char* archive_path, const mlib7z_create_options_t* options, const char* encoding, mlib7z_transaction_t* out_tx);
+LIB7Z_API lib7z_error_t mlib7z_transaction_add_file(mlib7z_transaction_t tx, const char* source_path, const char* entry_name);
+LIB7Z_API lib7z_error_t mlib7z_transaction_remove(mlib7z_transaction_t tx, const char* path);
+LIB7Z_API lib7z_error_t mlib7z_transaction_rename(mlib7z_transaction_t tx, const char* old_name, const char* new_name);
+LIB7Z_API lib7z_error_t mlib7z_transaction_commit(mlib7z_transaction_t tx);
+LIB7Z_API lib7z_error_t mlib7z_transaction_abort(mlib7z_transaction_t tx);
+// NULL is accepted; each handle must be closed exactly once, including after abort/commit.
+LIB7Z_API void mlib7z_transaction_close(mlib7z_transaction_t tx);
 
 // Create atomically, inferring the format from archive_path. All paths are UTF-8.
 // Each input keeps its top-level name. GZ/BZ2/XZ require a single regular file.

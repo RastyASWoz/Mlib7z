@@ -1,4 +1,9 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(test_seamless_open unit/test_seamless_open.cpp)
+setup_cxx_compiler(test_seamless_open)
+target_link_libraries(test_seamless_open PRIVATE lib7z_core)
+add_test(NAME test_seamless_open COMMAND test_seamless_open)
+set_tests_properties(test_seamless_open PROPERTIES LABELS "common")
 set(fuzz_corpus "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus")
 set(fuzz_corpus_stamp "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus.stamp")
 add_custom_command(OUTPUT "${fuzz_corpus_stamp}"

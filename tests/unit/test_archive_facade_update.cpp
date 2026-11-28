@@ -190,12 +190,21 @@ static void testOptions(const fs::path& root, const fs::path& source) {
         }
         const auto before = readFile(archive);
         options.password = "wrong-password";
-        REQUIRE(!Archive::removeFiles(archive, {"*"}, options));
-        REQUIRE(readFile(archive) == before);
+        if (options.format == "7Z") {
+            REQUIRE(!Archive::removeFiles(archive, {"*"}, options));
+            REQUIRE(readFile(archive) == before);
+        } else {
+            // Raw ZIP updates do not authenticate or decode retained ciphertext.
+            options.password.clear();
+            options.encryptionMethod.reset();
+            REQUIRE(Archive::renameFiles(archive, {{"renamed.txt", "raw-kept.txt"}}, options));
+            verify(archive, {{"raw-kept.txt", "first"}}, {}, "transaction-password");
+        }
+        const auto unchanged = readFile(archive);
         options.compressionLevel = 10;
         auto invalid = Archive::addFiles(archive, {{source / "first.txt", ""}}, options);
         REQUIRE(!invalid && invalid.error() == ErrorCode::InvalidArg);
-        REQUIRE(readFile(archive) == before);
+        REQUIRE(readFile(archive) == unchanged);
     }
     for (const auto* extension : {"gz", "bz2", "xz"}) {
         const auto archive = root / (std::string("first.txt.") + extension);

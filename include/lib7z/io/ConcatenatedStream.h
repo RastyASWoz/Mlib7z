@@ -14,6 +14,14 @@ class ConcatenatedReader : public RandomAccessReader {
     UInt64 _position = 0;
 
   public:
+    auto volumeCount() const -> SizeT { return _streams.size(); }
+    auto volumeOffset(UInt64 disk, UInt64 offset) const -> std::optional<UInt64> override {
+        if (disk == 0)
+            return offset <= _starts.back() ? std::optional<UInt64>{offset} : std::nullopt;
+        if (disk >= _streams.size() || offset > _starts[disk + 1] - _starts[disk])
+            return {};
+        return _starts[disk] + offset;
+    }
     auto append(std::unique_ptr<RandomAccessReader> stream) -> VoidResult {
         auto length = stream->size();
         if (!length)

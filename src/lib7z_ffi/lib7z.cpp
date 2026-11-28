@@ -3,6 +3,7 @@
 #include "lib7z/ffi/lib7z.h"
 
 #include "lib7z/archive/Archive.h"
+#include "lib7z/archive/VolumeResolver.h"
 #include "lib7z/codec/Coder.h"
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/core/CodecRegistry.h"
@@ -42,6 +43,10 @@ struct lib7z_writer_s {
 };
 struct lib7z_codec_s {
     std::unique_ptr<codec::ICoder> impl;
+};
+
+struct mlib7z_transaction_s {
+    std::unique_ptr<mlib7z::ArchiveTransaction> transaction;
 };
 
 struct mlib7z_archive_s {
@@ -178,6 +183,90 @@ extern "C" {
 // ====================================================================
 // Modern Archive facade: every entry point contains C++ exceptions.
 // ====================================================================
+LIB7Z_API lib7z_error_t mlib7z_transaction_create_with_encoding(const char* path,
+                                                                const mlib7z_create_options_t* options,
+                                                                const char* encoding, mlib7z_transaction_t* out_tx) {
+    if (!out_tx)
+        return LIB7Z_ERR_INVALID_ARG;
+    *out_tx = nullptr;
+    try {
+        if (!path || !*path)
+            return LIB7Z_ERR_INVALID_ARG;
+        mlib7z::CreateOptions opts;
+        if (auto err = toCreateOptions(options, opts); err != LIB7Z_OK)
+            return err;
+        if (opts.volumeSize)
+            return LIB7Z_ERR_UNSUPPORTED;
+        if (encoding)
+            opts.filenameEncoding = encoding;
+        auto handle = std::make_unique<mlib7z_transaction_s>();
+        handle->transaction = std::make_unique<mlib7z::ArchiveTransaction>(std::filesystem::u8path(path), opts);
+        *out_tx = handle.release();
+        return LIB7Z_OK;
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_create(const char* path, const mlib7z_create_options_t* options,
+                                                  mlib7z_transaction_t* out_tx) {
+    try {
+        return mlib7z_transaction_create_with_encoding(path, options, nullptr, out_tx);
+    } catch (...) { return LIB7Z_ERR_FAIL; }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_add_file(mlib7z_transaction_t tx, const char* source, const char* name) {
+    try {
+        if (!tx || !tx->transaction || !source || !*source || !name)
+            return LIB7Z_ERR_INVALID_ARG;
+        auto result = tx->transaction->addFile(std::filesystem::u8path(source), name);
+        return result ? LIB7Z_OK : toCErr(result.error());
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_remove(mlib7z_transaction_t tx, const char* path) {
+    try {
+        if (!tx || !tx->transaction || !path || !*path)
+            return LIB7Z_ERR_INVALID_ARG;
+        auto result = tx->transaction->removeExact(path);
+        return result ? LIB7Z_OK : toCErr(result.error());
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_rename(mlib7z_transaction_t tx, const char* old_name, const char* new_name) {
+    try {
+        if (!tx || !tx->transaction || !old_name || !*old_name || !new_name || !*new_name)
+            return LIB7Z_ERR_INVALID_ARG;
+        auto result = tx->transaction->rename(old_name, new_name);
+        return result ? LIB7Z_OK : toCErr(result.error());
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_commit(mlib7z_transaction_t tx) {
+    try {
+        if (!tx || !tx->transaction || false)
+            return LIB7Z_ERR_INVALID_ARG;
+        auto result = tx->transaction->commit();
+        return result ? LIB7Z_OK : toCErr(result.error());
+    } catch (const std::bad_alloc&) { return LIB7Z_ERR_OUT_OF_MEMORY; } catch (...) {
+        return LIB7Z_ERR_FAIL;
+    }
+}
+LIB7Z_API lib7z_error_t mlib7z_transaction_abort(mlib7z_transaction_t tx) {
+    try {
+        if (!tx || !tx->transaction)
+            return LIB7Z_ERR_INVALID_ARG;
+        tx->transaction->abort();
+        return LIB7Z_OK;
+    } catch (...) { return LIB7Z_ERR_FAIL; }
+}
+LIB7Z_API void mlib7z_transaction_close(mlib7z_transaction_t tx) {
+    try {
+        delete tx;
+    } catch (...) {}
+}
+
 LIB7Z_API void mlib7z_create_options_init(mlib7z_create_options_t* options) {
     if (!options)
         return;
@@ -443,6 +532,27 @@ LIB7Z_API lib7z_error_t mlib7z_item_count(mlib7z_archive_t archive, size_t* out_
     }
 }
 
+LIB7Z_API lib7z_error_t mlib7z_detected_offset(mlib7z_archive_t archive, uint64_t* out_offset) {
+    if (!archive || !out_offset) return LIB7Z_ERR_INVALID_ARG;
+    *out_offset = archive->facade->detectedOffset();
+    return LIB7Z_OK;
+}
+
+LIB7Z_API lib7z_error_t mlib7z_missing_volume(const char* path, size_t* out_index, char* out_name, size_t* inout_len) {
+    try {
+        if (!path || !out_index || !inout_len) return LIB7Z_ERR_INVALID_ARG;
+        const auto resolved = lib7z::archive::SmartVolumeResolver::resolve(std::filesystem::u8path(path));
+        if (resolved.status != lib7z::ErrorCode::VolumeMissing) return toCErr(resolved.status);
+        *out_index = resolved.missingVolumeIndex;
+        const auto capacity = *inout_len;
+        *inout_len = resolved.missingVolumeName.size() + 1;
+        if (!out_name) return LIB7Z_OK;
+        if (capacity < *inout_len) return LIB7Z_ERR_INVALID_ARG;
+        std::memcpy(out_name, resolved.missingVolumeName.c_str(), *inout_len);
+        return LIB7Z_OK;
+    } catch (...) { return LIB7Z_ERR_FAIL; }
+}
+
 LIB7Z_API lib7z_error_t mlib7z_volume_count(mlib7z_archive_t archive, size_t* out_count) {
     try {
         if (!out_count)
@@ -545,7 +655,11 @@ LIB7Z_API lib7z_error_t mlib7z_item_info(mlib7z_archive_t archive, size_t index,
     }
 }
 
-LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory(mlib7z_archive_t archive, size_t index, uint8_t** out_data,
+LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory(mlib7z_archive_t archive, size_t index, uint8_t** out_data, size_t* out_size) {
+    return mlib7z_extract_item_to_memory_limited(archive, index, uint64_t{1} << 30, out_data, out_size);
+}
+
+LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory_limited(mlib7z_archive_t archive, size_t index, uint64_t max_bytes, uint8_t** out_data,
                                                       size_t* out_size) {
     try {
         if (out_data)
@@ -555,7 +669,7 @@ LIB7Z_API lib7z_error_t mlib7z_extract_item_to_memory(mlib7z_archive_t archive, 
         if (!archive || !out_data || !out_size || index >= archive->facade->count())
             return LIB7Z_ERR_INVALID_ARG;
         std::vector<uint8_t> buffer;
-        const auto result = archive->facade->extractToMemory(index, buffer);
+        const auto result = archive->facade->extractToMemory(index, buffer, max_bytes);
         if (!result)
             return toCErr(result.error());
         if (buffer.empty())

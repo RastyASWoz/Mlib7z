@@ -46,14 +46,29 @@ struct RarPart {
     UInt64 offset, size;
     std::optional<UInt32> packedCrc;
 };
+struct Rar3Encryption {
+    bool hasSalt = false;
+    std::array<Byte, 8> salt{};
+    bool operator==(const Rar3Encryption& other) const { return hasSalt == other.hasSalt && salt == other.salt; }
+};
+struct Rar5Encryption {
+    Byte iterations = 0;
+    std::array<Byte, 16> salt{}, iv{};
+    bool hasCheck = false, mac = false;
+    std::array<Byte, 8> check{};
+    bool operator==(const Rar5Encryption& other) const {
+        return iterations == other.iterations && salt == other.salt && iv == other.iv && hasCheck == other.hasCheck &&
+               check == other.check && mac == other.mac;
+    }
+};
 struct RarFile {
     ArchiveItem item;
     UInt64 packed = 0;
     UInt32 method = 0, crc = 0;
     bool crcDefined = false, solid = false;
     unsigned dictionary = 22, version = 29;
-    std::optional<rarCrypto::Key> key;
-    bool mac = false;
+    std::optional<Rar3Encryption> encryption3;
+    std::optional<Rar5Encryption> encryption5;
     std::optional<std::array<Byte, 32>> blake;
     std::vector<RarPart> parts;
     bool more = false;
@@ -130,11 +145,12 @@ class EncryptedReader : public io::SequentialReader {
 class CheckedOutput : public io::SequentialWriter {
     IntegrityWriter _output;
     const RarFile& _file;
+    const rarCrypto::Key* _key;
     CBlake2sp& _blake;
 
   public:
-    CheckedOutput(io::SequentialWriter* output, const RarFile& file, CBlake2sp& blake)
-        : _output(output), _file(file), _blake(blake) {
+    CheckedOutput(io::SequentialWriter* output, const RarFile& file, const rarCrypto::Key* key, CBlake2sp& blake)
+        : _output(output), _file(file), _key(key), _blake(blake) {
         if (_file.blake)
             Blake2sp_Init(&_blake);
     }
@@ -155,16 +171,16 @@ class CheckedOutput : public io::SequentialWriter {
             return ErrorCode::DataError;
         if (_file.crcDefined) {
             UInt32 crc = _output.crc();
-            if (_file.mac && _file.key)
-                crc = rarCrypto::crcMac(crc, *_file.key);
+            if (_file.encryption5 && _file.encryption5->mac && _key)
+                crc = rarCrypto::crcMac(crc, *_key);
             if (crc != _file.crc)
                 return ErrorCode::CRCError;
         }
         if (_file.blake) {
             rarCrypto::Digest digest;
             Blake2sp_Final(&_blake, digest.data());
-            if (_file.mac && _file.key) {
-                rarCrypto::Hmac hmac(_file.key->hash.data(), _file.key->hash.size());
+            if (_file.encryption5 && _file.encryption5->mac && _key) {
+                rarCrypto::Hmac hmac(_key->hash.data(), _key->hash.size());
                 digest = hmac.digest(digest.data(), digest.size());
             }
             if (digest != *_file.blake)
@@ -182,10 +198,11 @@ class RarReader : public ArchiveReader {
     SizeT _nextSolidIndex = 0;
     std::string _password;
     bool _rar5 = false, _opened = false;
+    bool _headerEncrypted = false;
     std::map<std::string, rarCrypto::Key> _keys;
     auto key3(const Byte* salt) -> rarCrypto::Key {
         if (_password.empty())
-            throw Invalid{ErrorCode::WrongPassword};
+            throw Invalid{ErrorCode::PasswordRequired};
         std::string identity = "3";
         if (salt)
             identity.append(reinterpret_cast<const char*>(salt), 8);
@@ -196,44 +213,53 @@ class RarReader : public ArchiveReader {
         _keys.emplace(identity, key);
         return key;
     }
-    auto key5(Cursor& fields, bool includeIV, bool& mac) -> rarCrypto::Key {
-        if (_password.empty())
-            throw Invalid{ErrorCode::WrongPassword};
+    static auto encryption5(Cursor& fields, bool includeIV) -> Rar5Encryption {
+        Rar5Encryption encryption;
         if (fields.var() != 0)
             throw Invalid{ErrorCode::Unsupported};
         UInt64 flags = fields.var();
         if (flags & ~UInt64(3))
             throw Invalid{ErrorCode::Unsupported};
-        mac = (flags & 2) != 0;
-        Byte iterations = *fields.take(1);
-        const Byte* salt = fields.take(16);
-        std::string identity = "5";
-        identity.push_back((char)iterations);
-        identity.append(reinterpret_cast<const char*>(salt), 16);
-        auto found = _keys.find(identity);
-        rarCrypto::Key key;
-        if (found == _keys.end()) {
-            key = rarCrypto::key5(_password, salt, iterations);
-            _keys.emplace(identity, key);
-        } else
-            key = found->second;
+        encryption.mac = (flags & 2) != 0;
+        encryption.iterations = *fields.take(1);
+        if (encryption.iterations > 24)
+            throw Invalid{ErrorCode::Unsupported};
+        std::copy_n(fields.take(16), 16, encryption.salt.begin());
         if (includeIV)
-            std::copy_n(fields.take(16), 16, key.iv.begin());
-        if (flags & 1) {
-            const Byte* check = fields.take(8);
+            std::copy_n(fields.take(16), 16, encryption.iv.begin());
+        encryption.hasCheck = (flags & 1) != 0;
+        if (encryption.hasCheck) {
+            std::copy_n(fields.take(8), 8, encryption.check.begin());
             const Byte* checksum = fields.take(4);
             CSha256 sha;
             Byte digest[32];
+            prepareArchiveCrypto();
             Sha256_Init(&sha);
-            Sha256_Update(&sha, check, 8);
+            Sha256_Update(&sha, encryption.check.data(), encryption.check.size());
             Sha256_Final(&sha, digest);
             if (!std::equal(digest, digest + 4, checksum))
                 throw Invalid{};
-            if (!std::equal(key.check.begin(), key.check.end(), check))
-                throw Invalid{ErrorCode::WrongPassword};
         }
         if (fields.position != fields.end)
             throw Invalid{};
+        return encryption;
+    }
+    auto key5(const Rar5Encryption& encryption) -> rarCrypto::Key {
+        if (_password.empty())
+            throw Invalid{ErrorCode::PasswordRequired};
+        std::string identity = "5";
+        identity.push_back((char)encryption.iterations);
+        identity.append(reinterpret_cast<const char*>(encryption.salt.data()), encryption.salt.size());
+        auto found = _keys.find(identity);
+        rarCrypto::Key key;
+        if (found == _keys.end()) {
+            key = rarCrypto::key5(_password, encryption.salt.data(), encryption.iterations);
+            _keys.emplace(identity, key);
+        } else
+            key = found->second;
+        key.iv = encryption.iv;
+        if (encryption.hasCheck && key.check != encryption.check)
+            throw Invalid{ErrorCode::WrongPassword};
         return key;
     }
     void append(RarFile file, RarPart part, bool before, bool after) {
@@ -252,7 +278,12 @@ class RarReader : public ArchiveReader {
             previous.method != file.method || previous.item.isDir || file.item.isDir ||
             previous.item.encrypted != file.item.encrypted || file.packed > UINT64_MAX - previous.packed)
             throw Invalid{};
-        if (previous.key && file.key && (previous.key->aes != file.key->aes || previous.key->iv != file.key->iv))
+        auto encryption5 = previous.encryption5;
+        // RAR5 intermediate parts carry packed CRCs without a MAC; the final part
+        // supplies the unpacked checksum and its MAC flag. Key parameters must match.
+        if (encryption5 && file.encryption5)
+            encryption5->mac = file.encryption5->mac;
+        if (!(previous.encryption3 == file.encryption3) || !(encryption5 == file.encryption5))
             throw Invalid{ErrorCode::Unsupported};
         previous.parts.push_back(part);
         previous.packed += file.packed;
@@ -261,11 +292,11 @@ class RarReader : public ArchiveReader {
         previous.crcDefined = file.crcDefined;
         previous.item.crc = file.item.crc;
         previous.blake = file.blake;
-        previous.mac = file.mac;
+        previous.encryption5 = encryption5;
         previous.more = after;
     }
     void readAt(UInt64 position, Byte* bytes, SizeT size) const {
-        if (size > _size - position)
+        if (position > _size || size > _size - position)
             throw Invalid{ErrorCode::UnexpectedEnd};
         io::SubReader input(*_stream, position, size);
         auto result = input.readExact(bytes, size);
@@ -274,7 +305,7 @@ class RarReader : public ArchiveReader {
     }
     void readHeaderTail(UInt64 position, const Byte* prefix, SizeT prefixSize, SizeT size,
                         std::vector<Byte>& header) const {
-        if (size > _size - position)
+        if (position > _size || size > _size - position)
             throw Invalid{ErrorCode::UnexpectedEnd};
         header.resize(size);
         std::copy_n(prefix, prefixSize, header.data());
@@ -430,6 +461,11 @@ class RarReader : public ArchiveReader {
                 if ((flags & 1) && !volume && !(flags & 0x100))
                     throw Invalid{};
                 encryptedHeaders = (flags & 0x80) != 0;
+                if (encryptedHeaders) {
+                    _headerEncrypted = true;
+                    if (_password.empty())
+                        throw Invalid{ErrorCode::PasswordRequired};
+                }
             } else if (type == 0x74) {
                 if (!main || size < 32)
                     throw Invalid{};
@@ -464,13 +500,14 @@ class RarReader : public ArchiveReader {
                 if (file.item.encrypted) {
                     if (file.version < 29)
                         throw Invalid{ErrorCode::Unsupported};
-                    const Byte* salt = nullptr;
+                    Rar3Encryption encryption;
                     if (flags & 0x400) {
                         if (size - nameOffset - nameSize < 8)
                             throw Invalid{};
-                        salt = p + nameOffset + nameSize;
+                        encryption.hasSalt = true;
+                        std::copy_n(p + nameOffset + nameSize, 8, encryption.salt.begin());
                     }
-                    file.key = key3(salt);
+                    file.encryption3 = encryption;
                 }
                 if (file.method < 0x30 || file.method > 0x35 || file.version > 29)
                     throw Invalid{ErrorCode::Unsupported};
@@ -610,7 +647,7 @@ class RarReader : public ArchiveReader {
                     UInt64 id = record.var();
                     if (id == 1) {
                         file.item.encrypted = true;
-                        file.key = key5(record, true, file.mac);
+                        file.encryption5 = encryption5(record, true);
                     }
                     if (id == 2) {
                         if (record.var() != 0)
@@ -655,8 +692,10 @@ class RarReader : public ArchiveReader {
                 std::replace(file.item.name.begin(), file.item.name.end(), '\\', '/');
                 append(std::move(file), {physicalEnd, packed, std::nullopt}, (flags & 8) != 0, (flags & 16) != 0);
             } else if (type == 4) {
-                bool mac = false;
-                headerKey = key5(header, false, mac);
+                _headerEncrypted = true;
+                if (_password.empty())
+                    throw Invalid{ErrorCode::PasswordRequired};
+                headerKey = key5(encryption5(header, false));
             } else if (type == 5) {
                 if (header.var() & 1) {
                     position = nextVolume(physicalEnd, true);
@@ -679,27 +718,28 @@ class RarReader : public ArchiveReader {
         return !file.item.isDir && file.method && (file.item.size || file.packed);
     }
 
-    auto decodeFile(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress) -> VoidResult {
+    auto decodeFileData(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress,
+                        const rarCrypto::Key* key) -> VoidResult {
         const auto& file = _files[index];
         if (file.item.isDir)
             return {};
-        if (file.key && file.packed % 16)
+        if (key && file.packed % 16)
             return ErrorCode::DataError;
         PackedReader packed(*_stream, file.parts);
         alignas(16) Byte encryptedBuffer[65536];
         std::optional<rarCrypto::CbcDecoder> cipher;
         std::optional<EncryptedReader> encrypted;
-        if (file.key) {
-            cipher.emplace(*file.key, file.key->iv.data());
+        if (key) {
+            cipher.emplace(*key, key->iv.data());
             encrypted.emplace(packed, file.packed, *cipher, encryptedBuffer);
         }
         io::SequentialReader& input = encrypted ? *encrypted : static_cast<io::SequentialReader&>(packed);
         alignas(64) CBlake2sp blake;
-        CheckedOutput output(destination, file, blake);
+        CheckedOutput output(destination, file, key, blake);
         std::unique_ptr<codec::ICoder> decoder;
         Byte buffer[65536];
         if (!file.method) {
-            if (file.packed < file.item.size || file.packed - file.item.size > (file.key ? 15u : 0u))
+            if (file.packed < file.item.size || file.packed - file.item.size > (key ? 15u : 0u))
                 return ErrorCode::DataError;
             UInt64 done = 0;
             while (done < file.item.size) {
@@ -722,7 +762,7 @@ class RarReader : public ArchiveReader {
             Z7_TRY(decoder->setDecoderProperties(&bits, 1));
             codec::CoderProperty property{codec::CoderPropID::KeepHistory, file.solid};
             Z7_TRY(decoder->setProperties(&property, 1));
-            Z7_TRY(decoder->setFinishMode(file.key ? 0 : 1));
+            Z7_TRY(decoder->setFinishMode(key ? 0 : 1));
             Z7_TRY(decoder->code(input, output, file.packed, file.item.size, progress));
         }
         // RAR4 can finish before consuming the packed stream's padding.
@@ -740,6 +780,50 @@ class RarReader : public ArchiveReader {
             _decoder = std::move(decoder);
             _nextSolidIndex = index + 1;
         }
+        return {};
+    }
+
+    auto decodeFile(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress) -> VoidResult {
+        const auto& file = _files[index];
+        std::optional<rarCrypto::Key> key;
+        try {
+            if (file.item.encrypted && !file.item.isDir) {
+                if (_password.empty())
+                    return ErrorCode::PasswordRequired;
+                if (file.encryption5)
+                    key = key5(*file.encryption5);
+                else if (file.encryption3)
+                    key = key3(file.encryption3->hasSalt ? file.encryption3->salt.data() : nullptr);
+            }
+        } catch (const Invalid& error) { return error.error; }
+        auto result = decodeFileData(index, destination, progress, key ? &*key : nullptr);
+        // Without a password check, corrupt plaintext is also the only indication of a wrong password.
+        if (!result && key && (!file.encryption5 || !file.encryption5->hasCheck) &&
+            (result.error() == ErrorCode::DataError || result.error() == ErrorCode::CRCError ||
+             result.error() == ErrorCode::UnexpectedEnd))
+            return ErrorCode::WrongPassword;
+        return result;
+    }
+
+    auto openHeaders() -> VoidResult {
+        _opened = false;
+        _files.clear();
+        _headerEncrypted = false;
+        try {
+            if (_rar5)
+                parse5();
+            else
+                parse3();
+        } catch (const Invalid& error) {
+            _files.clear();
+            if (_headerEncrypted && !_password.empty() &&
+                (error.error == ErrorCode::DataError || error.error == ErrorCode::CRCError ||
+                 error.error == ErrorCode::UnexpectedEnd))
+                return ErrorCode::WrongPassword;
+            return error.error;
+        }
+        _headerEncrypted = false;
+        _opened = true;
         return {};
     }
 
@@ -774,17 +858,8 @@ class RarReader : public ArchiveReader {
                 _keys.clear();
                 _decoder.reset();
                 _nextSolidIndex = 0;
-                if (_stream) {
-                    _opened = false;
-                    _files.clear();
-                    try {
-                        if (_rar5)
-                            parse5();
-                        else
-                            parse3();
-                        _opened = true;
-                    } catch (const Invalid& error) { return error.error; }
-                }
+                if (_stream && _headerEncrypted)
+                    Z7_TRY(openHeaders());
             }
         return {};
     }
@@ -809,15 +884,9 @@ class RarReader : public ArchiveReader {
             close();
             return error.error;
         }
-        try {
-            if (_rar5)
-                parse5();
-            else
-                parse3();
-        } catch (const Invalid& error) { return error.error; }
-        _opened = true;
-        return {};
+        return openHeaders();
     }
+    auto isHeaderEncrypted() const -> bool override { return _headerEncrypted; }
     auto close() -> void override {
         _stream.reset();
         _start = _size = 0;
@@ -825,6 +894,7 @@ class RarReader : public ArchiveReader {
         _decoder.reset();
         _nextSolidIndex = 0;
         _rar5 = _opened = false;
+        _headerEncrypted = false;
         _keys.clear();
     }
     auto numItems() const -> UInt32 override { return _opened ? (UInt32)_files.size() : 0; }

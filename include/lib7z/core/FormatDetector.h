@@ -4,12 +4,18 @@
 #include "lib7z/types.h"
 
 #include <string>
+#include <optional>
+#include <vector>
 
 namespace lib7z::io {
 class RandomAccessReader;
 }
 
 namespace lib7z::core {
+
+auto peOverlayOffset(io::RandomAccessReader& reader, UInt64 fileSize) -> std::optional<UInt64>;
+auto findEmbeddedRarOffset(io::RandomAccessReader& reader, UInt64 maxScanBytes = UInt64{4} << 20)
+    -> std::optional<UInt64>;
 
 struct DetectionResult {
     std::string format;
@@ -18,6 +24,8 @@ struct DetectionResult {
 
 class FormatDetector {
   public:
+    static auto detectCandidates(io::RandomAccessReader* reader, const std::string& hintExtension = "")
+        -> std::vector<DetectionResult>;
     // Also locates prefixed 7z, ZIP and RAR archives (up to 64 MiB).
     static auto detectEx(io::RandomAccessReader* reader, const std::string& hintExtension = "") -> DetectionResult;
 

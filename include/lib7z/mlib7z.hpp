@@ -108,6 +108,8 @@ class ArchiveTransaction {
     auto addFile(const std::filesystem::path& sourcePath, const std::string& entryName = "") -> VoidResult;
     // Exact names include descendants; '*' and '?' also match basenames.
     auto remove(const std::string& pattern) -> VoidResult;
+    // Literal path and descendants, including names containing wildcard characters.
+    auto removeExact(const std::string& path) -> VoidResult;
     // Rename an exact entry or directory prefix. The first matching rule wins.
     auto rename(const std::string& oldName, const std::string& newName) -> VoidResult;
     // Repack privately, replacing the destination atomically only on success.
@@ -178,6 +180,7 @@ class Archive {
     // Total number of items in the archive
     virtual auto count() const -> size_t = 0;
 
+    virtual auto detectedOffset() const -> uint64_t { return 0; }
     virtual auto volumeCount() const -> size_t = 0;
     virtual auto volumePaths() const -> std::vector<std::filesystem::path> = 0;
 
@@ -195,7 +198,7 @@ class Archive {
     virtual auto items() const -> std::vector<ArchiveItem> = 0;
 
     // Extract one item into a byte buffer, replacing it only on success.
-    virtual auto extractToMemory(size_t index, std::vector<uint8_t>& outBuffer) -> VoidResult = 0;
+    virtual auto extractToMemory(size_t index, std::vector<uint8_t>& outBuffer, uint64_t maxBytes = uint64_t{1} << 30) -> VoidResult = 0;
 
     // Extract given item indices (or all if indices is empty) to destDir.
     virtual auto extract(const std::vector<size_t>& indices, const std::filesystem::path& destDir,

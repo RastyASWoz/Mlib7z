@@ -78,7 +78,7 @@ Mlib7z focuses on core container and stream formats.
 | *System Images* | Read-only | Supported | Supported | Not supported | Not supported | ISO, CAB, WIM, DMG, DEB, RPM |
 
 > [!TIP]
-> **Performance & Benchmark Parity**: Mlib7z has been strictly benchmarked against official 7-Zip under identical normalized workloads. Compression throughput and output density match official 7-Zip exactly (with ZIP decompression exceeding official 7-Zip by **+2.5%** at 330+ MB/s, and LZMA pure-C decompression delivering a robust 92+ MB/s baseline). See [Section 6: Benchmark and Performance Analysis](#6-benchmark-and-performance-analysis) for comprehensive empirical measurements.
+> **Performance & Benchmarks**: The 2026-11-28 Release measurements show LZMA single-thread decompression at **146,672 KiB/s (+1.6%)** and Deflate at **554,110 KiB/s (+78.4%)** versus official 7-Zip 26.01. See [Section 6](#6-benchmark-and-performance-analysis) for codec ratings and end-to-end archive results.
 
 ---
 
@@ -196,55 +196,81 @@ The project maintains a test suite executed via CTest, covering:
 - Extreme boundary robustness: 0-byte files, truncated headers, and decompression bomb size defense.
 - Standalone regression runner for libFuzzer seeds.
 
-All 50 test suites pass with zero failures.
+Development validation on 2026-11-28 passed 36 of 37 `common` suites. Known issue: testing a split 7z archive after deleting its final volume can incorrectly report success (`Cli_comprehensive::test_split_volume_archive`).
 
 ---
 
 ## 6. Benchmark and Performance Analysis
 
-Mlib7z incorporates a benchmark tool (`7z b`) designed to directly align with the official 7-Zip benchmark methodology. Automated side-by-side evaluations are conducted using `tools/bench_compare.py` against official 7-Zip (v26.01 x64) under identical algorithmic conditions.
+Measurements below were taken on **2026-11-28** with the synchronized v1.2.0 source (ReCA commit `1e704d2`) and official **7-Zip 26.01 x64**. Environment: AMD Ryzen 7 9700X (8 cores / 16 threads), Windows 11 x64 (build 26200), MSVC 14.44 Release, LTO enabled, and the MASM x64 LZMA decoder enabled.
 
-### 6.1 Benchmark Methodology and Alignment
-- **Workload Pattern**: Exact port of 7-Zip's native `CBenchRandomGenerator::GenerateLz` pseudo-random text/binary generator (`A1 = 362436069, A2 = 521288629`), preserving real-world matching and redundancy properties.
-- **Scoring Complexity**: Standard 7-Zip MIPS rating formulas ($870 + 5 \times (\text{dictBits} - 18)^2$ for compression; $190 \times \text{inSize} + 4 \times \text{outSize}$ for decompression).
-- **Environment**: AMD Ryzen 7 9700X 8-Core (16 Threads), Windows 11 x64, `-md16` (64 KiB dictionary).
+### 6.1 Codec Benchmark Methodology
 
-### 6.2 Performance Comparison Results
+- Both binaries use the native `7z b` workload, aligned `GenerateLz` input and 26.01 MIPS rating constants. Results average **3 iterations** at **1 and 4 threads**.
+- LZMA uses a **64 KiB dictionary**: `7z b 3 -md16 -mmt1` (repeat with `-mmt4`).
+- Deflate uses `-mm=Deflate:x5` and the **4 MiB + 64 KiB** workload. Mlib7z adds `-md22`; official 7-Zip omits `-md` and the comparison selects row 22 from its 22–25 buffer sweep.
+- Difference = `(Mlib7z / official - 1) × 100%`; positive means higher speed or rating. Codec benchmarks measure in-memory codec work; archive and disk operations are measured separately below.
+- Measurements use the existing development scripts `ReCA/tools/bench_compare.py` and `ReCA/tools/bench_e2e.py`.
 
-#### (1) 7z / LZMA Benchmark (`-md16`, 64 KiB dictionary)
+### 6.2 Codec Results
 
-| Configuration | Metric | Mlib7z (`Release/7z.exe`) | Official (`7z.exe 26.01`) | Difference |
-| :--- | :--- | :---: | :---: | :---: |
-| **Single-Thread (`-mmt1`)** | Compression Speed | 17,801 KiB/s | 17,422 KiB/s | **+2.2%** |
-| | Compression Rating | 15,858 MIPS | 15,522 MIPS | **+2.2%** |
-| | Decompression Speed | 91,900 KiB/s | 142,146 KiB/s | **-35.3%** |
-| | Decompression Rating | 7,289 MIPS | 11,275 MIPS | **-35.4%** |
-| | Total Rating | 11,574 MIPS | 13,398 MIPS | **-13.6%** |
-| **Multi-Thread (`-mmt4`)** | Compression Speed | 45,869 KiB/s | 43,677 KiB/s | **+5.0%** |
-| | Compression Rating | 40,864 MIPS | 38,911 MIPS | **+5.0%** |
-| | Decompression Speed | 361,594 KiB/s | 557,555 KiB/s | **-35.1%** |
-| | Decompression Rating | 28,722 MIPS | 44,287 MIPS | **-35.1%** |
-| | Total Rating | 34,793 MIPS | 41,599 MIPS | **-16.4%** |
+#### LZMA (`-md16`)
 
-#### (2) ZIP / Deflate Benchmark (`-mm=Deflate:x5`, 4 MiB + 64 KiB workload)
+| Threads | Metric | Mlib7z | Official 7-Zip 26.01 | Difference |
+|---|---|---:|---:|---:|
+| `-mmt1` | Compression speed | 18,322 KiB/s | 17,809 KiB/s | +2.9% |
+|  | Decompression speed | 146,672 KiB/s | 144,429 KiB/s | +1.6% |
+|  | Compression rating | 16,323 MIPS | 15,866 MIPS | +2.9% |
+|  | Decompression rating | 11,634 MIPS | 11,456 MIPS | +1.6% |
+|  | Total rating | 13,978 MIPS | 13,661 MIPS | +2.3% |
+| `-mmt4` | Compression speed | 45,803 KiB/s | 44,162 KiB/s | +3.7% |
+|  | Decompression speed | 573,535 KiB/s | 561,944 KiB/s | +2.1% |
+|  | Compression rating | 40,805 MIPS | 39,344 MIPS | +3.7% |
+|  | Decompression rating | 45,556 MIPS | 44,636 MIPS | +2.1% |
+|  | Total rating | 43,180 MIPS | 41,990 MIPS | +2.8% |
 
-| Configuration | Metric | Mlib7z (`Release/7z.exe`) | Official (`7z.exe 26.01`) | Difference |
-| :--- | :--- | :---: | :---: | :---: |
-| **Single-Thread (`-mmt1`)** | Compression Speed | 39,529 KiB/s | 43,673 KiB/s | **-9.5%** |
-| | Compression Rating | 15,219 MIPS | 16,815 MIPS | **-9.5%** |
-| | **Decompression Speed** | **330,473 KiB/s** | 322,342 KiB/s | **+2.5% (Beats Official)** |
-| | Decompression Rating | 12,483 MIPS | 12,176 MIPS | **+2.5%** |
-| | Total Rating | 13,851 MIPS | 14,496 MIPS | **-4.4%** |
-| **Multi-Thread (`-mmt4`)** | Compression Speed | 139,065 KiB/s | 160,815 KiB/s | **-13.5%** |
-| | **Decompression Speed** | **1,214,355 KiB/s** | 1,221,839 KiB/s | **-0.6% (On Par)** |
-| | Compression Rating | 53,543 MIPS | 61,918 MIPS | **-13.5%** |
-| | Decompression Rating | 45,834 MIPS | 46,116 MIPS | **-0.6%** |
-| | Total Rating | 49,689 MIPS | 54,017 MIPS | **-8.0%** |
+#### Deflate (`-mm=Deflate:x5`)
 
-### 6.3 Implementation Characteristics and Alignment
-- **ZIP / Deflate Throughput and Ratio Parity**: The decompression pipeline utilizes a compact two-level 10-bit/6-bit L1-cache resident Huffman architecture (<12 KiB) with contiguous memory pointer block copying, achieving 330+ MB/s single-core decompression (+2.5% faster than official 7-Zip). The encoder fully aligns with RFC 1951 standard Lazy Matching, delivering an identical 57.22% compression density to official 7-Zip x5.
-- **7z / LZMA Pure-C Portable Baseline**: With sliding dictionary streaming decode and branchless probability tree conditional selection, pure-C LZMA decompression delivers a stable 92+ MB/s single-thread (362+ MB/s multi-thread) throughput with zero handwritten assembly dependencies. Compression throughput slightly exceeds official 7-Zip (+2% to +5%) due to lightweight task dispatching.
-- **Engineering Philosophy**: Mlib7z guarantees a 100% portable, architecture-neutral baseline across Windows, Linux, and macOS without sacrificing native performance, while providing extensibility channels within its CMake architecture.
+| Threads | Metric | Mlib7z | Official 7-Zip 26.01 | Difference |
+|---|---|---:|---:|---:|
+| `-mmt1` | Compression speed | 74,373 KiB/s | 43,337 KiB/s | +71.6% |
+|  | Decompression speed | 554,110 KiB/s | 310,567 KiB/s | +78.4% |
+|  | Compression rating | 28,635 MIPS | 16,686 MIPS | +71.6% |
+|  | Decompression rating | 21,522 MIPS | 11,731 MIPS | +83.5% |
+|  | Total rating | 25,079 MIPS | 14,208 MIPS | +76.5% |
+| `-mmt4` | Compression speed | 285,331 KiB/s | 150,159 KiB/s | +90.0% |
+|  | Decompression speed | 2,111,718 KiB/s | 1,105,715 KiB/s | +91.0% |
+|  | Compression rating | 109,859 MIPS | 57,815 MIPS | +90.0% |
+|  | Decompression rating | 81,986 MIPS | 41,733 MIPS | +96.5% |
+|  | Total rating | 95,923 MIPS | 49,774 MIPS | +92.7% |
+
+### 6.3 End-to-End Archive Results
+
+One `--scale small` run with synthetic mixed and structured data, including archive parsing, codecs, encryption where indicated, CRC, and disk output for extraction. Throughput uses uncompressed input size. Time ratio = `Mlib7z elapsed / official elapsed`; **below 1.00 is faster**. GZip list/open throughput expresses payload size divided by open time, rather than decompression speed.
+
+| Scenario | Mlib7z (MiB/s) | Official 7-Zip (MiB/s) | Time ratio |
+|---|---:|---:|---:|
+| 7z LZMA2 + AES split, test (128 MiB) | 145.3 | 157.6 | 1.09x |
+| 7z LZMA2 + AES split, extract (128 MiB) | 136.4 | 149.4 | 1.10x |
+| 7z 16 folders + AES, test (128 MiB) | 946.2 | 410.6 | 0.43x |
+| 7z 16 folders + AES, extract (128 MiB) | 784.2 | 365.2 | 0.47x |
+| 7z 500 small files, extract | 15.3 | 10.6 | 0.69x |
+| ZIP 500 small files, extract | 12.0 | 12.0 | 1.00x |
+| ZIP Deflate 16 files, test (64 MiB) | 632.6 | 341.7 | 0.54x |
+| ZIP Deflate 16 files, extract (64 MiB) | 513.7 | 287.1 | 0.56x |
+| ZIP WinZip AES 16 files, test (64 MiB) | 587.5 | 318.2 | 0.54x |
+| GZip list/open (32 MiB) | 763.2 | 1980.2 | 2.59x |
+| GZip test (32 MiB) | 274.0 | 292.7 | 1.07x |
+| XZ compress (32 MiB) | 110.8 | 102.8 | 0.93x |
+| XZ test (32 MiB) | 747.0 | 654.2 | 0.88x |
+| BZip2 compress (32 MiB) | 155.4 | 149.1 | 0.96x |
+| BZip2 test (32 MiB) | 122.2 | 82.7 | 0.68x |
+
+### 6.4 Implementation Notes
+
+- LZMA decoding uses the selected architecture-specific assembly backend, with a portable C fallback on other configurations.
+- Deflate uses compact Huffman lookup tables and contiguous copies. Real archive paths also use hardware crypto/CRC, folder-level parallel decoding, and asynchronous output.
+- The measurements show stronger Deflate and independent-folder performance; solid encrypted split 7z and GZip open/test remain slower than the reference in this run.
 
 ---
 

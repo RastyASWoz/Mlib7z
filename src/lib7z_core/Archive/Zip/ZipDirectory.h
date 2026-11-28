@@ -37,6 +37,10 @@ inline auto zipReadAt(io::RandomAccessReader& stream, UInt64 offset, Byte* data,
     return true;
 }
 
+inline auto zipVolumeOffset(io::RandomAccessReader& stream, UInt64 disk, UInt64 offset) -> std::optional<UInt64> {
+    return stream.volumeOffset(disk, offset);
+}
+
 inline auto validateZipDirectory(io::RandomAccessReader& stream, const ZipDirectory& directory) -> bool {
     if (directory.count > UINT32_MAX || directory.count > (directory.end - directory.offset) / kZipCentralHeaderSize)
         return false;
@@ -44,7 +48,7 @@ inline auto validateZipDirectory(io::RandomAccessReader& stream, const ZipDirect
     for (UInt64 i = 0; i < directory.count; ++i) {
         Byte central[kZipCentralHeaderSize];
         if (directory.end - position < sizeof(central) || !zipReadAt(stream, position, central, sizeof(central)) ||
-            GetUi32(central) != kZipCentralSig || GetUi16(central + 34))
+            GetUi32(central) != kZipCentralSig)
             return false;
         const UInt16 nameSize = GetUi16(central + 28);
         const UInt16 extraSize = GetUi16(central + 30);
@@ -54,6 +58,7 @@ inline auto validateZipDirectory(io::RandomAccessReader& stream, const ZipDirect
         UInt64 unpacked = GetUi32(central + 24);
         UInt64 packed = GetUi32(central + 20);
         UInt64 local = GetUi32(central + 42);
+        UInt64 disk = GetUi16(central + 34);
         std::vector<Byte> fields(nameSize + extraSize);
         if (!zipReadAt(stream, position + sizeof(central), fields.data(), fields.size()))
             return false;
@@ -75,9 +80,16 @@ inline auto validateZipDirectory(io::RandomAccessReader& stream, const ZipDirect
                     *value = GetUi64(fields.data() + at + used);
                     used += 8;
                 }
+                if (disk == UINT16_MAX) {
+                    if (size - used < 4) return false;
+                    disk = GetUi32(fields.data() + at + used);
+                }
             }
             at += size;
         }
+        const auto mapped = zipVolumeOffset(stream, disk, local);
+        if (!mapped) return false;
+        local = *mapped;
         if (local > directory.offset - directory.baseOffset)
             return false;
         local += directory.baseOffset;
@@ -111,26 +123,31 @@ inline auto findZipDirectory(io::RandomAccessReader& stream, UInt64 fileSize) ->
     for (SizeT at = tail.size() - kZipEocdMinSize;; --at) {
         const Byte* end = tail.data() + at;
         if (GetUi32(end) == kZipEocdSig && GetUi16(end + 20) <= tail.size() - at - kZipEocdMinSize &&
-            !GetUi16(end + 4) && !GetUi16(end + 6) && GetUi16(end + 8) == GetUi16(end + 10)) {
+            zipVolumeOffset(stream, GetUi16(end + 4), 0) &&
+            (GetUi16(end + 4) || GetUi16(end + 8) == GetUi16(end + 10))) {
             UInt64 count = GetUi16(end + 10);
             UInt64 size = GetUi32(end + 12);
             UInt64 offset = GetUi32(end + 16);
+            UInt64 disk = GetUi16(end + 6);
             UInt64 centralEnd = start + at;
             std::optional<UInt64> zip64Base;
             bool valid = true;
             if (count == UINT16_MAX || size == UINT32_MAX || offset == UINT32_MAX) {
                 valid = false;
-                if (at >= 76 && GetUi32(end - 20) == kZip64LocatorSig && !GetUi32(end - 16) && GetUi32(end - 4) == 1) {
+                if (at >= 76 && GetUi32(end - 20) == kZip64LocatorSig && zipVolumeOffset(stream, GetUi32(end - 16), 0)) {
                     for (SizeT record = at - 76;; --record) {
                         const Byte* data = tail.data() + record;
                         if (GetUi32(data) == kZip64EocdSig && GetUi64(data + 4) == at - 20 - record - 12 &&
-                            !GetUi32(data + 16) && !GetUi32(data + 20) && GetUi64(data + 24) == GetUi64(data + 32) &&
-                            GetUi64(end - 12) <= start + record) {
+                            zipVolumeOffset(stream, GetUi32(data + 16), 0) &&
+                            (GetUi32(data + 16) || GetUi64(data + 24) == GetUi64(data + 32)) &&
+                            zipVolumeOffset(stream, GetUi32(end - 16), GetUi64(end - 12)) &&
+                            *zipVolumeOffset(stream, GetUi32(end - 16), GetUi64(end - 12)) <= start + record) {
                             centralEnd = start + record;
-                            zip64Base = centralEnd - GetUi64(end - 12);
+                            zip64Base = centralEnd - *zipVolumeOffset(stream, GetUi32(end - 16), GetUi64(end - 12));
                             count = GetUi64(data + 32);
                             size = GetUi64(data + 40);
                             offset = GetUi64(data + 48);
+                            disk = GetUi32(data + 20);
                             valid = true;
                             break;
                         }
@@ -139,9 +156,12 @@ inline auto findZipDirectory(io::RandomAccessReader& stream, UInt64 fileSize) ->
                     }
                 }
             }
-            if (valid && size <= centralEnd && offset <= centralEnd - size) {
+            const auto mapped = zipVolumeOffset(stream, disk, offset);
+            if (mapped) offset = *mapped;
+            if (valid && mapped && size <= centralEnd && offset <= centralEnd - size) {
                 ZipDirectory directory{centralEnd - size - offset, centralEnd - size, centralEnd, count};
-                if ((!zip64Base || *zip64Base == directory.baseOffset) && (count || (!size && !offset)) &&
+                if ((!GetUi16(end + 4) || directory.baseOffset == 0) &&
+                    (!zip64Base || *zip64Base == directory.baseOffset) && (count || (!size && !offset)) &&
                     validateZipDirectory(stream, directory)) {
                     if (count)
                         return directory;

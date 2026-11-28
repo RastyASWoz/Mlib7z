@@ -13,6 +13,8 @@ struct VolumeResolveResult {
     bool isMultiVolume = false;
     ErrorCode status = ErrorCode::Ok;
     size_t missingVolumeIndex = 0;
+    UInt64 firstVolumeOffset = 0;
+    std::string missingVolumeName;
 };
 
 class SmartVolumeResolver {

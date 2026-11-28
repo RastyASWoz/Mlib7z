@@ -76,7 +76,10 @@ auto openInput(const lib7z::archive::VolumeResolveResult& resolved)
         for (const auto& path : resolved.volumes) {
             auto file = std::make_unique<lib7z::io::FileInStream>();
             Z7_TRY(file->open(path.u8string().c_str()));
-            Z7_TRY(stream->append(std::move(file)));
+            std::unique_ptr<lib7z::io::RandomAccessReader> volume = std::move(file);
+            if (stream->volumeCount() == 0 && resolved.firstVolumeOffset)
+                volume = std::make_unique<lib7z::io::OffsetSubStream>(std::move(volume), resolved.firstVolumeOffset);
+            Z7_TRY(stream->append(std::move(volume)));
         }
         return std::unique_ptr<lib7z::io::RandomAccessReader>(std::move(stream));
     }
@@ -147,13 +150,17 @@ class CountingExtractCallback : public lib7z::archive::IArchiveExtractCallback {
 class MemoryOutput : public lib7z::io::SequentialWriter {
     lib7z::io::MemoryWriter& _writer;
     uint64_t _limit;
+    bool& _limitExceeded;
 
   public:
-    MemoryOutput(lib7z::io::MemoryWriter& writer, uint64_t limit) : _writer(writer), _limit(limit) {}
+    MemoryOutput(lib7z::io::MemoryWriter& writer, uint64_t limit, bool& limitExceeded)
+        : _writer(writer), _limit(limit), _limitExceeded(limitExceeded) {}
 
     auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
-        if (size > _limit - _writer.size())
+        if (size > _limit - _writer.size()) {
+            _limitExceeded = true;
             return ErrorCode::OutOfMemory;
+        }
         return _writer.write(data, size);
     }
 };
@@ -161,6 +168,7 @@ class MemoryOutput : public lib7z::io::SequentialWriter {
 class MemoryExtractCallback : public ExtractCallback {
     lib7z::UInt32 _target;
     uint64_t _limit;
+    bool _limitExceeded = false;
     std::unique_ptr<lib7z::io::MemoryWriter> _writer;
 
   public:
@@ -171,12 +179,13 @@ class MemoryExtractCallback : public ExtractCallback {
         output->reset();
         if (mode == 0 && index == _target) {
             _writer = std::make_unique<lib7z::io::MemoryWriter>();
-            *output = std::make_unique<MemoryOutput>(*_writer, _limit);
+            *output = std::make_unique<MemoryOutput>(*_writer, _limit, _limitExceeded);
         }
         return {};
     }
 
     auto takeBuffer() -> std::vector<uint8_t> { return _writer ? _writer->takeBuffer() : std::vector<uint8_t>{}; }
+    auto limitExceeded() const -> bool { return _limitExceeded; }
 };
 
 auto safeRelativePath(std::string name) -> Result<std::filesystem::path> {
@@ -848,6 +857,7 @@ class DiskExtractCallback : public CountingExtractCallback {
 
 class ArchiveImpl : public Archive {
     std::string _formatName;
+    uint64_t _detectedOffset = 0;
     std::vector<std::filesystem::path> _volumePaths;
     std::unique_ptr<lib7z::archive::ArchiveReader> _reader;
     std::string _password;
@@ -940,8 +950,9 @@ class ArchiveImpl : public Archive {
 
   public:
     ArchiveImpl(std::string formatName, std::unique_ptr<lib7z::archive::ArchiveReader> reader, std::string password,
-                std::vector<std::filesystem::path> volumePaths = {})
+                std::vector<std::filesystem::path> volumePaths = {}, uint64_t detectedOffset = 0)
         : _formatName(std::move(formatName)),
+          _detectedOffset(detectedOffset),
           _volumePaths(std::move(volumePaths)),
           _reader(std::move(reader)),
           _password(std::move(password)) {}
@@ -951,6 +962,8 @@ class ArchiveImpl : public Archive {
             _reader->close();
         }
     }
+
+    auto detectedOffset() const -> uint64_t override { return _detectedOffset; }
 
     auto formatName() const -> std::string override { return _formatName; }
 
@@ -1029,17 +1042,20 @@ class ArchiveImpl : public Archive {
         return list;
     }
 
-    auto extractToMemory(size_t index, std::vector<uint8_t>& outBuffer) -> VoidResult override {
+    auto extractToMemory(size_t index, std::vector<uint8_t>& outBuffer, uint64_t maxBytes) -> VoidResult override {
         try {
             Z7_TRY(checkPassword(index));
             auto entry = item(index);
             if (!entry)
                 return entry.error();
-            if (entry->size > kMaxMemoryExtractSize)
+            maxBytes = std::min(maxBytes, kMaxMemoryExtractSize);
+            if (entry->size > maxBytes)
                 return ErrorCode::OutOfMemory;
             const auto target = static_cast<lib7z::UInt32>(index);
-            MemoryExtractCallback callback(target, entry->size ? entry->size : kMaxMemoryExtractSize);
-            Z7_TRY(_reader->extract(&target, 1, 0, &callback));
+            MemoryExtractCallback callback(target, entry->size ? entry->size : maxBytes);
+            auto result = _reader->extract(&target, 1, 0, &callback);
+            if (callback.limitExceeded()) return ErrorCode::OutOfMemory;
+            Z7_TRY(result);
             outBuffer = callback.takeBuffer();
             return {};
         } catch (const std::bad_alloc&) { return ErrorCode::OutOfMemory; } catch (const std::length_error&) {
@@ -1154,91 +1170,51 @@ auto openFile(const std::filesystem::path& path, const std::string& password, co
     if (resolved.status != ErrorCode::Ok)
         return resolved.status;
     auto input = openInput(resolved);
-    if (!input)
-        return input.error();
-    auto fileStream = std::move(*input);
-
+    if (!input) return input.error();
     std::string hintExt = resolved.volumes.front().extension().u8string();
     std::transform(hintExt.begin(), hintExt.end(), hintExt.begin(),
                    [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     auto& registry = lib7z::core::ArchiveRegistry::instance();
-    const auto detected = lib7z::core::FormatDetector::detectEx(fileStream.get(), hintExt);
-    std::string format;
+    auto candidates = lib7z::core::FormatDetector::detectCandidates(input->get(), hintExt);
     if (!formatHint.empty()) {
-        auto hint = formatHint;
-        std::transform(hint.begin(), hint.end(), hint.begin(),
-                       [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        std::string format;
         for (size_t i = 0; i < registry.formatCount(); ++i) {
             auto name = registry.formatInfo(i).name;
-            std::transform(name.begin(), name.end(), name.begin(),
-                           [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-            if (name == hint) {
-                format = registry.formatInfo(i).name;
-                break;
-            }
+            auto hint = formatHint;
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            std::transform(hint.begin(), hint.end(), hint.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (name == hint) format = registry.formatInfo(i).name;
         }
-        if (format.empty())
-            return ErrorCode::Unsupported;
-    } else {
-        format = detected.format;
-        if (format.empty()) {
-            auto length = fileStream->size();
-            if (!length)
-                return length.error();
-            std::vector<lib7z::Byte> probe(
-                static_cast<size_t>(std::min<lib7z::UInt64>(length.value(), (1u << 20) + 28u)));
-            auto read = fileStream->readAt(0, probe.data(), probe.size());
-            if (!read)
-                return read.error();
-            probe.resize(read.value());
-            if (format.empty()) {
-                const auto* entry = registry.findBySignature(probe.data(), probe.size());
-                // Registry extensions omit the leading dot returned by path::extension().
-                if (!entry)
-                    entry = registry.findByExtension(!hintExt.empty() && hintExt.front() == '.' ? hintExt.substr(1)
-                                                                                                : hintExt);
-                if (entry)
-                    format = entry->info.name;
-            }
-        }
+        if (format.empty()) return ErrorCode::Unsupported;
+        uint64_t offset = 0;
+        if (!candidates.empty() && candidates.front().format == format) offset = candidates.front().baseOffset;
+        candidates = {{format, offset}};
     }
-    if (format.empty()) {
-        return ErrorCode::NoArchive;
-    }
-
-    auto reader = registry.createReader(format);
-    if (!reader) {
-        return ErrorCode::Unsupported;
-    }
-
+    if (candidates.empty()) return ErrorCode::NoArchive;
     std::string defaultName = path.stem().u8string();
-    if (hintExt == ".tgz" || hintExt == ".txz" || hintExt == ".tbz2" || hintExt == ".tbz") {
-        defaultName += ".tar";
-    }
-
-    std::vector<std::string> names;
-    std::vector<lib7z::PropertyValue> values;
-    if (!password.empty()) {
-        names.push_back("password");
-        values.emplace_back(password);
-    }
-    if (!defaultName.empty()) {
-        names.push_back("defaultName");
-        values.emplace_back(defaultName);
-    }
-    if (!names.empty()) {
+    if (hintExt == ".tgz" || hintExt == ".txz" || hintExt == ".tbz2" || hintExt == ".tbz") defaultName += ".tar";
+    ErrorCode firstError = ErrorCode::NoArchive;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto& detected = candidates[i];
+        auto reader = registry.createReader(detected.format);
+        if (!reader) return ErrorCode::Unsupported;
+        std::vector<std::string> names{"defaultName"};
+        std::vector<lib7z::PropertyValue> values{defaultName};
+        if (!password.empty()) { names.push_back("password"); values.emplace_back(password); }
         Z7_TRY(reader->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
+        if (i) { input = openInput(resolved); if (!input) return input.error(); }
+        auto stream = std::move(*input);
+        if (detected.baseOffset)
+            stream = std::make_unique<lib7z::io::OffsetSubStream>(std::move(stream), detected.baseOffset);
+        auto result = reader->open(std::move(stream));
+        if (result || (allowLocked && result.error() == ErrorCode::PasswordRequired && reader->isHeaderEncrypted()))
+            return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(detected.format, std::move(reader), password,
+                std::move(resolved.volumes), detected.baseOffset + resolved.firstVolumeOffset));
+        if (!i) firstError = result.error();
+        if (result.error() != ErrorCode::NoArchive && result.error() != ErrorCode::DataError && result.error() != ErrorCode::UnexpectedEnd)
+            return result.error();
     }
-
-    if (detected.baseOffset > 0 && detected.format == format) {
-        fileStream = std::make_unique<lib7z::io::OffsetSubStream>(std::move(fileStream), detected.baseOffset);
-    }
-    auto res = reader->open(std::move(fileStream));
-    if (!res && !(allowLocked && res.error() == ErrorCode::PasswordRequired && reader->isHeaderEncrypted())) {
-        return res.error();
-    }
-
-    return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password, std::move(resolved.volumes)));
+    return firstError;
 }
 
 auto openBuffer(const uint8_t* data, size_t size, const std::string& password, bool allowLocked)
@@ -1247,33 +1223,30 @@ auto openBuffer(const uint8_t* data, size_t size, const std::string& password, b
         return ErrorCode::InvalidArg;
     }
 
-    std::unique_ptr<lib7z::io::RandomAccessReader> memStream = std::make_unique<lib7z::io::MemoryReader>(data, size);
-    const auto detected = lib7z::core::FormatDetector::detectEx(memStream.get());
-    std::string format = detected.format;
-    if (format.empty()) {
-        return ErrorCode::NoArchive;
+    lib7z::io::MemoryReader probe(data, size);
+    const auto candidates = lib7z::core::FormatDetector::detectCandidates(&probe);
+    ErrorCode firstError = ErrorCode::NoArchive;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto& detected = candidates[i];
+        auto reader = lib7z::core::ArchiveRegistry::instance().createReader(detected.format);
+        if (!reader) return ErrorCode::Unsupported;
+        if (!password.empty()) {
+            std::string names[] = {"password"};
+            lib7z::PropertyValue values[] = {password};
+            Z7_TRY(reader->setProperties(names, values, 1));
+        }
+        std::unique_ptr<lib7z::io::RandomAccessReader> stream = std::make_unique<lib7z::io::MemoryReader>(data, size);
+        if (detected.baseOffset)
+            stream = std::make_unique<lib7z::io::OffsetSubStream>(std::move(stream), detected.baseOffset);
+        auto result = reader->open(std::move(stream));
+        if (result || (allowLocked && result.error() == ErrorCode::PasswordRequired && reader->isHeaderEncrypted()))
+            return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(detected.format, std::move(reader), password,
+                std::vector<std::filesystem::path>{}, detected.baseOffset));
+        if (!i) firstError = result.error();
+        if (result.error() != ErrorCode::NoArchive && result.error() != ErrorCode::DataError && result.error() != ErrorCode::UnexpectedEnd)
+            return result.error();
     }
-
-    auto reader = lib7z::core::ArchiveRegistry::instance().createReader(format);
-    if (!reader) {
-        return ErrorCode::Unsupported;
-    }
-
-    if (!password.empty()) {
-        std::string names[] = {"password"};
-        lib7z::PropertyValue values[] = {password};
-        Z7_TRY(reader->setProperties(names, values, 1));
-    }
-
-    if (detected.baseOffset > 0) {
-        memStream = std::make_unique<lib7z::io::OffsetSubStream>(std::move(memStream), detected.baseOffset);
-    }
-    auto res = reader->open(std::move(memStream));
-    if (!res && !(allowLocked && res.error() == ErrorCode::PasswordRequired && reader->isHeaderEncrypted())) {
-        return res.error();
-    }
-
-    return std::unique_ptr<Archive>(std::make_unique<ArchiveImpl>(std::move(format), std::move(reader), password));
+    return firstError;
 }
 
 } // namespace

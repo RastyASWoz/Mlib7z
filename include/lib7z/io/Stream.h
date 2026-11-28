@@ -106,6 +106,9 @@ class SequentialWriter {
 // Readable stream with seek support. Extends SequentialReader.
 class RandomAccessReader : public SequentialReader {
   public:
+    virtual auto volumeOffset(UInt64 disk, UInt64 offset) const -> std::optional<UInt64> {
+        return disk == 0 ? std::optional<UInt64>{offset} : std::nullopt;
+    }
     // Seek to (offset) relative to (origin). Returns new absolute position.
     virtual auto seek(Int64 offset, SeekOrigin origin) -> Result<UInt64> = 0;
 

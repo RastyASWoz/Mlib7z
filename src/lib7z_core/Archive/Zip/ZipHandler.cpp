@@ -627,6 +627,7 @@ class ZipReader : public ArchiveReader {
             e.unpackSize = GetUi32(cd + 24);
             UInt16 nameLen = GetUi16(cd + 28), extraLen = GetUi16(cd + 30), commentLen = GetUi16(cd + 32);
             e.localOffset = GetUi32(cd + 42);
+            UInt64 disk = GetUi16(cd + 34);
             e.mtime = time::fromDos(GetUi16(cd + 14), GetUi16(cd + 12));
 
             if (cdOffset > centralEnd || (UInt64)46 + nameLen + extraLen + commentLen > centralEnd - cdOffset)
@@ -660,6 +661,10 @@ class ZipReader : public ArchiveReader {
                     };
                     if (!read64(e.unpackSize) || !read64(e.packedSize) || !read64(e.localOffset))
                         return false;
+                    if (disk == UINT16_MAX) {
+                        if (size - position < 4) return false;
+                        disk = GetUi32(field + position);
+                    }
                 } else if (id == 0x000A && size >= 32 && GetUi16(field + 4) == 1 && GetUi16(field + 6) >= 24) {
                     e.mtime = time::fromNtfs(GetUi64(field + 8));
                 } else if (id == 0x5455 && size >= 5 && (field[0] & 1)) {
@@ -674,7 +679,9 @@ class ZipReader : public ArchiveReader {
                 }
                 offset += size;
             }
-            e.localOffset += baseOffset;
+            const auto mapped = detail::zipVolumeOffset(*_stream, disk, e.localOffset);
+            if (!mapped) return false;
+            e.localOffset = *mapped + baseOffset;
             if (!unicodeName)
                 e.name = text::cp437ToUtf8(e.name);
             e.nameIsUnicode = unicodeName;

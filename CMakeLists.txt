@@ -254,6 +254,7 @@ endif()
 
 # ---- Testing ----
 option(BUILD_TESTS "Build test suite" ON)
+option(ENABLE_EXTENDED_TESTS "Build extended format test targets" ON)
 if(BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
@@ -370,33 +371,35 @@ if(BUILD_TESTS)
     endif()
     add_test(NAME Roundtrip COMMAND test_roundtrip)
 
-    # Z extraction test
-    add_executable(test_extract_formats
-        "${CMAKE_SOURCE_DIR}/tests/unit/test_extract_formats.cpp"
-    )
-    setup_cxx_compiler(test_extract_formats)
-    target_include_directories(test_extract_formats
-        PRIVATE "${CMAKE_SOURCE_DIR}/include"
-    )
-    target_link_libraries(test_extract_formats PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_extract_formats PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
-    endif()
-    add_test(NAME ExtractFormats COMMAND test_extract_formats)
+    if(ENABLE_EXTENDED_TESTS)
+        # Z extraction test
+        add_executable(test_extract_formats
+            "${CMAKE_SOURCE_DIR}/tests/unit/test_extract_formats.cpp"
+        )
+        setup_cxx_compiler(test_extract_formats)
+        target_include_directories(test_extract_formats
+            PRIVATE "${CMAKE_SOURCE_DIR}/include"
+        )
+        target_link_libraries(test_extract_formats PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_extract_formats PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME ExtractFormats COMMAND test_extract_formats)
 
-    # Split stream parser test
-    add_executable(test_format_parsers
-        "${CMAKE_SOURCE_DIR}/tests/unit/test_format_parsers.cpp"
-    )
-    setup_cxx_compiler(test_format_parsers)
-    target_include_directories(test_format_parsers
-        PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/third_party/7z-algo"
-    )
-    target_link_libraries(test_format_parsers PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_format_parsers PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        # Split stream parser test
+        add_executable(test_format_parsers
+            "${CMAKE_SOURCE_DIR}/tests/unit/test_format_parsers.cpp"
+        )
+        setup_cxx_compiler(test_format_parsers)
+        target_include_directories(test_format_parsers
+            PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/third_party/7z-algo"
+        )
+        target_link_libraries(test_format_parsers PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_format_parsers PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME FormatParsers COMMAND test_format_parsers)
     endif()
-    add_test(NAME FormatParsers COMMAND test_format_parsers)
 
     add_executable(test_rar_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_rar_reader.cpp")
     setup_cxx_compiler(test_rar_reader)
@@ -407,41 +410,43 @@ if(BUILD_TESTS)
     endif()
     add_test(NAME RarReaderState COMMAND test_rar_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/rar" "${CMAKE_SOURCE_DIR}/tests/fixtures/rar-advanced")
 
-    add_executable(test_optical_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_optical_reader.cpp")
-    setup_cxx_compiler(test_optical_reader)
-    target_include_directories(test_optical_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
-    target_link_libraries(test_optical_reader PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_optical_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
-    endif()
-    add_test(NAME OpticalReaderState COMMAND test_optical_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/optical")
+    if(ENABLE_EXTENDED_TESTS)
+        add_executable(test_optical_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_optical_reader.cpp")
+        setup_cxx_compiler(test_optical_reader)
+        target_include_directories(test_optical_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
+        target_link_libraries(test_optical_reader PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_optical_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME OpticalReaderState COMMAND test_optical_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/optical")
 
-    add_executable(test_unix_package_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_unix_package_reader.cpp")
-    setup_cxx_compiler(test_unix_package_reader)
-    target_include_directories(test_unix_package_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
-    target_link_libraries(test_unix_package_reader PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_unix_package_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
-    endif()
-    add_test(NAME UnixPackageReaderState COMMAND test_unix_package_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/unix-packages")
+        add_executable(test_unix_package_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_unix_package_reader.cpp")
+        setup_cxx_compiler(test_unix_package_reader)
+        target_include_directories(test_unix_package_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
+        target_link_libraries(test_unix_package_reader PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_unix_package_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME UnixPackageReaderState COMMAND test_unix_package_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/unix-packages")
 
-    add_executable(test_hfs_dmg_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_hfs_dmg_reader.cpp")
-    setup_cxx_compiler(test_hfs_dmg_reader)
-    target_include_directories(test_hfs_dmg_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
-    target_link_libraries(test_hfs_dmg_reader PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_hfs_dmg_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
-    endif()
-    add_test(NAME HfsDmgReaderState COMMAND test_hfs_dmg_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/hfs-dmg")
+        add_executable(test_hfs_dmg_reader "${CMAKE_SOURCE_DIR}/tests/unit/test_hfs_dmg_reader.cpp")
+        setup_cxx_compiler(test_hfs_dmg_reader)
+        target_include_directories(test_hfs_dmg_reader PRIVATE "${CMAKE_SOURCE_DIR}/include")
+        target_link_libraries(test_hfs_dmg_reader PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_hfs_dmg_reader PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME HfsDmgReaderState COMMAND test_hfs_dmg_reader "${CMAKE_SOURCE_DIR}/tests/fixtures/hfs-dmg")
 
-    add_executable(test_lzfse_codec "${CMAKE_SOURCE_DIR}/tests/unit/test_lzfse_codec.cpp")
-    setup_cxx_compiler(test_lzfse_codec)
-    target_include_directories(test_lzfse_codec PRIVATE "${CMAKE_SOURCE_DIR}/include")
-    target_link_libraries(test_lzfse_codec PRIVATE lib7z_core)
-    if(MSVC)
-        target_link_options(test_lzfse_codec PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        add_executable(test_lzfse_codec "${CMAKE_SOURCE_DIR}/tests/unit/test_lzfse_codec.cpp")
+        setup_cxx_compiler(test_lzfse_codec)
+        target_include_directories(test_lzfse_codec PRIVATE "${CMAKE_SOURCE_DIR}/include")
+        target_link_libraries(test_lzfse_codec PRIVATE lib7z_core)
+        if(MSVC)
+            target_link_options(test_lzfse_codec PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+        endif()
+        add_test(NAME LzfseCodecState COMMAND test_lzfse_codec "${CMAKE_SOURCE_DIR}/tests/fixtures/lzfse")
     endif()
-    add_test(NAME LzfseCodecState COMMAND test_lzfse_codec "${CMAKE_SOURCE_DIR}/tests/fixtures/lzfse")
 
     add_executable(test_cpp_registry_link "${CMAKE_SOURCE_DIR}/tests/unit/test_cpp_registry_link.cpp")
     setup_cxx_compiler(test_cpp_registry_link)
@@ -489,11 +494,13 @@ if(BUILD_TESTS)
     endif()
 
     if(BUILD_LIB7Z_FFI)
-        # Compile and link a C consumer against the shared ABI alone.
-        add_executable(test_ffi_c "${CMAKE_SOURCE_DIR}/tests/unit/test_ffi_c.c")
-        setup_c_compiler(test_ffi_c)
-        target_link_libraries(test_ffi_c PRIVATE lib7z_ffi)
-        add_test(NAME FfiC COMMAND test_ffi_c "${CMAKE_CURRENT_BINARY_DIR}/ffi-c-smoke.tar")
+        if(ENABLE_EXTENDED_TESTS)
+            # Compile and link a C consumer against the shared ABI alone.
+            add_executable(test_ffi_c "${CMAKE_SOURCE_DIR}/tests/unit/test_ffi_c.c")
+            setup_c_compiler(test_ffi_c)
+            target_link_libraries(test_ffi_c PRIVATE lib7z_ffi)
+            add_test(NAME FfiC COMMAND test_ffi_c "${CMAKE_CURRENT_BINARY_DIR}/ffi-c-smoke.tar")
+        endif()
 
         # Pass the actual target path; never discover an older DLL in build/.
         if(Python3_Interpreter_FOUND)

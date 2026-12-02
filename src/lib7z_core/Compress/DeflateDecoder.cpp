@@ -271,7 +271,7 @@ public:
         const UInt64 limit = outSize.value_or(UINT64_MAX);
         const SizeT capacity = _d64 ? 65536 : 32768;
         // A progress callback retains the established early cancellation bound.
-        const SizeT batch = kOutputSize;
+        const SizeT batch = progress ? 64 * 1024 : kOutputSize;
         Byte* const base = _output.get() + kHistorySize;
         Byte* out = base;
         Byte* end = base + batch;
@@ -287,9 +287,10 @@ public:
             out = base;
             return {};
         };
+        _br.setReadSize(batch);
         do {
             if (!readBlockHeader() || _br.failed()) return _br.error(ErrorCode::DataError);
-            const SizeT blockBatch = kOutputSize;
+            const SizeT blockBatch = batch;
             _br.setReadSize(blockBatch);
             if (static_cast<SizeT>(out - base) >= blockBatch) Z7_TRY(flush());
             end = base + blockBatch;

@@ -177,6 +177,15 @@ static auto parseArgs(int argc, char** argv) -> Options {
             opts.stdoutMode = true;
         } else if (arg == "-y") {
             opts.yesToAll = true;
+        } else if (arg.find("-mmt") == 0) {
+            auto text = arg.substr(4);
+            if (!text.empty() && text.front() == '=') text.erase(0, 1);
+            uint32_t count = 0;
+            if (text.empty() || text == "on") count = std::min(8u, std::max(1u, std::thread::hardware_concurrency()));
+            else if (text == "off") count = 1;
+            else if (!parseUnsigned(text, count)) opts.argumentError = "Invalid thread count: " + arg;
+            if (!count || count > 8) opts.argumentError = "Compression threads must be 1..8";
+            else opts.threads = count;
         } else if (arg.find("-mx") == 0) {
             auto value = arg.substr(arg.size() > 3 && arg[3] == '=' ? 4 : 3);
             if (value.size() != 1 || value[0] < '0' || value[0] > '9') {
@@ -235,6 +244,7 @@ static void printHelp() {
                 "  -o{Directory} : set Output directory\n"
                 "  -p{Password}  : set Password\n"
                 "  -t{Type}      : set archive Type\n"
+                "  -mmt{N}       : compression threads (1..8)\n"
                 "  -mx{N}        : compression Level (0=store,1=fast..9=ultra)\n"
                 "  -m0{=Method}  : 7z Copy / LZMA / LZMA2\n"
                 "  -ms={on|off}  : 7z solid grouping\n"
@@ -252,6 +262,7 @@ static void printHelp() {
 static mlib7z::CreateOptions createOptions(const Options& opts) {
     mlib7z::CreateOptions options;
     options.format = opts.archiveType;
+    options.threads = opts.threads ? opts.threads : std::min(8u, std::max(1u, std::thread::hardware_concurrency()));
     options.compressionLevel = opts.compressionLevel;
     options.method = opts.writeMethod.value_or("");
     options.solid = opts.solid;

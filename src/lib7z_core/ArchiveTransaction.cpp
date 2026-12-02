@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cctype>
 #include <limits>
+#include <map>
 #include <new>
 #include <random>
 #include <set>
@@ -39,24 +40,27 @@ struct InputFile {
     bool isDir = false;
     size_t rawIndex = SIZE_MAX;
     bool renamed = false;
+    uint64_t size = 0;
 };
 
 class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
-    const std::vector<InputFile>& _files;
+    std::vector<InputFile>& _files;
     ProgressCallback _progress;
     ProgressInfo _info;
 
   public:
-    explicit UpdateCallback(const std::vector<InputFile>& files, ProgressCallback progress)
+    explicit UpdateCallback(std::vector<InputFile>& files, ProgressCallback progress)
         : _files(files), _progress(std::move(progress)) {
         _info.totalItems = files.size();
         _info.phase = ProgressPhase::Encoding;
-        for (const auto& file : files) {
+        for (auto& file : _files) {
             std::error_code ec;
             if (!file.isDir) {
                 auto n = fs::file_size(file.path, ec);
-                if (!ec)
+                if (!ec) {
+                    file.size = n;
                     _info.totalBytesExpected += n;
+                }
             }
         }
     }
@@ -112,27 +116,20 @@ class UpdateCallback : public lib7z::archive::IArchiveUpdateCallback {
     auto getArchiveSize(lib7z::UInt32 index, lib7z::UInt64* size) -> VoidResult override {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
-        std::error_code error;
-        *size = _files[index].isDir ? 0 : fs::file_size(_files[index].path, error);
-        return error ? VoidResult{ErrorCode::ReadError} : VoidResult{};
+        *size = _files[index].isDir ? 0 : _files[index].size;
+        return {};
     }
 
     auto getArchiveMTime(lib7z::UInt32 index, lib7z::FileTime* modified) -> VoidResult override {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
 #ifdef _WIN32
-        const HANDLE file = CreateFileW(_files[index].path.c_str(), FILE_READ_ATTRIBUTES,
-                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
+        WIN32_FILE_ATTRIBUTE_DATA attrs{};
+        if (!GetFileAttributesExW(_files[index].path.c_str(), GetFileExInfoStandard, &attrs))
             return ErrorCode::ReadError;
-        FILETIME stamp{};
-        const BOOL success = GetFileTime(file, nullptr, nullptr, &stamp);
-        CloseHandle(file);
-        if (!success)
-            return ErrorCode::ReadError;
-        const auto converted =
-            lib7z::time::fromNtfs((static_cast<lib7z::UInt64>(stamp.dwHighDateTime) << 32) | stamp.dwLowDateTime);
+        const auto converted = lib7z::time::fromNtfs(
+            (static_cast<lib7z::UInt64>(attrs.ftLastWriteTime.dwHighDateTime) << 32) |
+            attrs.ftLastWriteTime.dwLowDateTime);
         if (!converted)
             return ErrorCode::ReadError;
         *modified = *converted;
@@ -190,8 +187,28 @@ auto canonicalName(const std::string& name) -> std::string {
 
 // Use Windows' ordinal Unicode comparison, including non-ASCII filenames.
 struct NameLess {
+    static auto isAscii(const std::string& s) noexcept -> bool {
+        for (unsigned char c : s)
+            if (c >= 0x80)
+                return false;
+        return true;
+    }
     auto operator()(const std::string& left, const std::string& right) const -> bool {
 #ifdef _WIN32
+        if (isAscii(left) && isAscii(right)) {
+            const size_t n = std::min(left.size(), right.size());
+            for (size_t i = 0; i < n; ++i) {
+                unsigned char a = static_cast<unsigned char>(left[i]);
+                unsigned char b = static_cast<unsigned char>(right[i]);
+                if (a >= 'a' && a <= 'z')
+                    a = static_cast<unsigned char>(a - ('a' - 'A'));
+                if (b >= 'a' && b <= 'z')
+                    b = static_cast<unsigned char>(b - ('a' - 'A'));
+                if (a != b)
+                    return a < b;
+            }
+            return left.size() < right.size();
+        }
         const auto a = fs::u8path(left).wstring(), b = fs::u8path(right).wstring();
         return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
 #else
@@ -427,6 +444,10 @@ struct ArchiveTransaction::Impl {
             names.emplace_back("he");
             values.emplace_back(options.headerEncryption.value_or(hiddenNames));
         }
+        if (options.threads && (seven || zip || format == "gzip")) {
+            names.emplace_back("threads");
+            values.emplace_back(options.threads);
+        }
         Z7_TRY(writer->setProperties(names.data(), values.data(), static_cast<lib7z::UInt32>(names.size())));
 
         Z7_TRY(workspace.create(target.parent_path()));
@@ -480,34 +501,32 @@ struct ArchiveTransaction::Impl {
             }
         }
         // Check rename collisions before additions can replace existing files.
-        std::set<std::string, NameLess> destinations;
-        for (const auto& file : files)
-            if (!destinations.insert(file.name).second)
+        std::map<std::string, size_t, NameLess> destinations;
+        for (size_t idx = 0; idx < files.size(); ++idx)
+            if (!destinations.emplace(files[idx].name, idx).second)
                 return ErrorCode::InvalidArg;
-        const NameLess less;
         for (const auto& op : operations) {
             if (op.kind != Kind::Add)
                 continue;
             const auto source = fs::absolute(op.source).lexically_normal();
-            if (!fs::exists(source))
+            std::error_code statusEc;
+            const auto st = fs::status(source, statusEc);
+            if (statusEc || !fs::exists(st))
                 return ErrorCode::FileNotFound;
-            const bool directory = fs::is_directory(source);
-            if (!directory && !fs::is_regular_file(source))
+            const bool directory = fs::is_directory(st);
+            if (!directory && !fs::is_regular_file(st))
                 return ErrorCode::InvalidArg;
-            const auto found = std::find_if(files.begin(), files.end(), [&](const InputFile& file) {
-                return !less(file.name, op.name) && !less(op.name, file.name);
-            });
-            if (found == files.end())
+            const auto it = destinations.find(op.name);
+            if (it == destinations.end()) {
+                destinations.emplace(op.name, files.size());
                 files.push_back({source, op.name, directory});
-            else
-                *found = {source, op.name, directory};
+            } else {
+                files[it->second] = {source, op.name, directory};
+            }
         }
         // A regular file may not also be a parent directory of another entry.
         std::set<std::string, NameLess> regularFiles;
-        destinations.clear();
         for (const auto& file : files) {
-            if (!destinations.insert(file.name).second)
-                return ErrorCode::InvalidArg;
             if (!file.isDir)
                 regularFiles.insert(file.name);
         }

@@ -19,6 +19,7 @@ struct Options {
     bool recursive = true, showTechInfo = false, yesToAll = false;
     bool alternateStreams = false;
     bool stdoutMode = false;
+    uint32_t threads = 0;
     int compressionLevel = -1; // -1=default, 0=store, 1-9=level
     int benchIterations = 1;
     std::string benchMethod = "LZMA";

@@ -12,8 +12,37 @@ permissions:
   contents: read
 
 jobs:
+  precheck:
+    name: Check Duplicate Tag Run
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check out commit & tags
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Skip main push if HEAD has a v* release tag
+        id: check
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            git fetch origin --tags --quiet
+            TAGS=$(git tag --points-at HEAD --list 'v*')
+            if [ -n "$TAGS" ]; then
+              echo "Skipping duplicate main CI run because release tag(s) exist on HEAD: $TAGS"
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+
   build-and-test:
     name: Build & Test (Windows MSVC)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: windows-latest
 
     env:
@@ -55,7 +84,7 @@ jobs:
         run: sccache --show-stats
 
       - name: Run CTest (Common Test Suite)
-        run: ctest --test-dir build --output-on-failure -L common
+        run: ctest --test-dir build --output-on-failure -L common --parallel 4
 
       - name: Stage Distribution Package
         shell: pwsh
@@ -84,6 +113,15 @@ jobs:
       contents: write
 
     steps:
+      - name: Check out repository (for tag release notes)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract changelog from annotated tag
+        run: |
+          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > release-notes.md
+
       - name: Download Build Artifact
         uses: actions/download-artifact@v4
         with:
@@ -93,6 +131,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: mlib7z-windows-x64.zip
+          body_path: release-notes.md
           generate_release_notes: true
           draft: false
           prerelease: false

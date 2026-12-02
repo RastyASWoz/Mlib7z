@@ -379,6 +379,44 @@ static void test_deflate_block_selection() {
     std::printf("  test_deflate_block_selection PASSED\n");
 }
 
+// Parallel chunks must form one stream, including history references, short
+// reads, incompressible chunks, exact chunk multiples and serialized callbacks.
+static void test_deflate_parallel() {
+    std::vector<Byte> data(2 * 256 * 1024);
+    UInt32 seed = 7;
+    for (SizeT i = 0; i < data.size(); ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        data[i] = i < 32768 || i >= 256 * 1024 ? Byte(seed >> 24) : data[i % 32768];
+    }
+    struct ShortInput : io::MemoryReader {
+        using io::MemoryReader::MemoryReader;
+        auto read(Byte* p, SizeT n) -> Result<SizeT> override { return io::MemoryReader::read(p, std::min(n, SizeT{997})); }
+    };
+    for (UInt32 level : {0u, 1u, 5u, 9u}) {
+        std::vector<Byte> reference;
+        for (UInt32 threads : {1u, 8u}) {
+            auto encoder = core::CodecRegistry::instance().createEncoder(0x40108);
+            codec::CoderProperty props[] = {{codec::CoderPropID::Level, level}, {codec::CoderPropID::NumThreads, threads}};
+            CHECK(encoder->setProperties(props, 2));
+            ShortInput input(data); io::MemoryWriter packed;
+            CHECK(encoder->code(input, packed, {}, {}, nullptr));
+            if (threads == 1) reference = packed.buffer();
+            else CHECK(packed.buffer() == reference);
+            auto decoder = core::CodecRegistry::instance().createDecoder(0x40108);
+            io::MemoryReader compressed(packed.buffer()); io::MemoryWriter output;
+            CHECK(decoder->code(compressed, output, {}, {}, nullptr));
+            CHECK(output.buffer() == data);
+            struct Cancel : codec::IProgress {
+                unsigned calls = 0;
+                bool onProgress(const UInt64*, const UInt64*) override { return ++calls < 3; }
+            } cancel;
+            ShortInput again(data); io::MemoryWriter partial;
+            auto result = encoder->code(again, partial, {}, {}, &cancel);
+            CHECK(!result && result.error() == ErrorCode::ProgressAbort);
+        }
+    }
+}
+
 static void test_lzma2_size_and_reuse() {
     auto& registry = core::CodecRegistry::instance();
     auto encoder = registry.createEncoder(0x21);
@@ -640,6 +678,7 @@ int main() {
     test_deflate_fast_boundaries();
     test_deflate_levels_and_window();
     test_deflate_block_selection();
+    test_deflate_parallel();
     test_lzma2_size_and_reuse();
     test_zstd_streaming();
     test_bzip2_mt_roundtrip();

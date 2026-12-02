@@ -10,6 +10,8 @@
 #include "../HandlerUtil.h"
 #include "../WriterStream.h"
 #include "../CryptoInit.h"
+#include "../../BoundedWorkers.h"
+#include "lib7z/io/MemoryStream.h"
 #include "7zCrc.h"
 #include "Aes.h"
 #include "CpuArch.h"
@@ -352,6 +354,17 @@ class TeeInput : public io::SequentialReader {
     }
 };
 
+// Enforce the memory bound even if a callback understates its stream size.
+class ZipMemoryOutput : public io::MemoryWriter {
+  public:
+    using io::MemoryWriter::MemoryWriter;
+    auto write(const Byte* data, SizeT count) -> Result<SizeT> override {
+        constexpr SizeT limit = 4 * 1024 * 1024 + 64 * 1024;
+        if (count > limit - size()) return ErrorCode::DataError;
+        return io::MemoryWriter::write(data, count);
+    }
+};
+
 struct ZipWork {
     ZE entry{};
     std::optional<UInt64> expected;
@@ -359,6 +372,9 @@ struct ZipWork {
     TemporaryStream compressed, raw;
     TemporaryStream* payload = nullptr;
     UInt64 payloadSize = 0;
+    std::vector<Byte> bytes;
+    bool memory = false;
+    UInt32 threads = 1;
     std::atomic<UInt64> processed{0}, encoded{0};
 };
 
@@ -423,7 +439,7 @@ class ZipWriter : public ArchiveWriter {
     std::string _password;
     enum class Method { Auto, Store, Deflate };
     Method _method = Method::Auto;
-    UInt32 _level = 5, _threads = 1;
+    UInt32 _level = 5, _threads = std::min(8u, std::max(1u, std::thread::hardware_concurrency()));
     bool _aes = true, _explicitEncryption = false;
     bool _gbk = false;
 
@@ -508,6 +524,7 @@ class ZipWriter : public ArchiveWriter {
         if (!out || (n && !cb) || (_explicitEncryption && _password.empty()))
             return ErrorCode::InvalidArg;
         CrcGenerateTable();
+        prepareArchiveCrypto();
         auto* seekable = out->randomAccess();
         UInt64 base = 0;
         if (seekable) {
@@ -523,17 +540,34 @@ class ZipWriter : public ArchiveWriter {
         const bool canCompress = _level && _method != Method::Store;
         const UInt32 workers =
             canCompress ? std::min({_threads, std::max(1u, std::thread::hardware_concurrency()), 8u}) : 1;
+        std::unique_ptr<BoundedWorkers> pool;
         for (UInt32 offset = 0; offset < n;) {
-            const auto count = std::min(n - offset, workers);
+            UInt32 count = 0;
+            UInt64 batchBytes = 0;
+            const UInt32 maxBatchItems = workers > 1 ? std::min(n - offset, workers * 8u) : 1u;
+            while (count < maxBatchItems) {
+                UInt64 size = 0;
+                auto known = cb->getArchiveSize(offset + count, &size);
+                if (!known) {
+                    if (known.error() != ErrorCode::NotImplemented) return known.error();
+                    // Unknown-length streams retain disk-backed bounded staging.
+                    size = 4 * 1024 * 1024;
+                }
+                if (size > 4 * 1024 * 1024 || batchBytes + size > 48 * 1024 * 1024) break;
+                batchBytes += size; ++count;
+            }
+            if (!count) count = 1;
             std::vector<ZipWork> batch(count);
             for (UInt32 i = 0; i < count; ++i)
                 Z7_TRY(openItem(*cb, offset + i, batch[i]));
+            if (count == 1) { batch.front().threads = workers; }
+            else if (!pool) pool = std::make_unique<BoundedWorkers>(workers);
             ZipProgress progress(*cb, batch, offset, processed, encoded);
             if (count == 1) {
                 auto& work = batch.front();
                 const bool automatic =
                     work.input && canCompress && _method == Method::Auto && (!work.expected || *work.expected > 32);
-                if (seekable && !automatic && (!work.entry.encrypted || _aes)) {
+                if (seekable && (!automatic || !work.expected || *work.expected > 4 * 1024 * 1024) && (!work.entry.encrypted || _aes)) {
                     Z7_TRY(writeDirect(*seekable, base, output, work, progress));
                 } else {
                     Z7_TRY(stage(work, progress));
@@ -541,7 +575,7 @@ class ZipWriter : public ArchiveWriter {
                 }
                 Z7_TRY(progress.finishItem());
             } else {
-                Z7_TRY(writeBatch(batch, output, progress));
+                Z7_TRY(writeBatch(batch, output, progress, *pool));
             }
             for (auto& work : batch) {
                 processed += work.entry.usize;
@@ -688,6 +722,7 @@ class ZipWriter : public ArchiveWriter {
                 return ErrorCode::Unsupported;
             const codec::CoderProperty level{codec::CoderPropID::Level, _level};
             Z7_TRY(encoder->setProperties(&level, 1));
+            Z7_TRY(encoder->setNumThreads(work.threads));
             if (raw) {
                 TeeInput tee(input, *raw);
                 Z7_TRY(encoder->code(tee, compressed, work.expected, {}, &progress));
@@ -713,6 +748,25 @@ class ZipWriter : public ArchiveWriter {
             return {};
         const bool automatic = _method == Method::Auto && (!work.expected || *work.expected > 32);
         const bool deflate = _level && (_method == Method::Deflate || automatic);
+        if (work.expected && *work.expected <= 4 * 1024 * 1024) {
+            {
+                ZipMemoryOutput packed(SizeT(*work.expected) + 64 * 1024), raw(SizeT(*work.expected) + 64 * 1024);
+                Z7_TRY(encode(work, packed, progress, deflate, deflate && automatic ? &raw : nullptr));
+                if (deflate && automatic && packed.size() >= work.entry.usize) {
+                    work.bytes = raw.takeBuffer(); work.entry.actualMethod = 0;
+                } else work.bytes = packed.takeBuffer();
+            }
+            if (work.entry.encrypted) {
+                io::MemoryWriter ciphertext(work.bytes.size() + 32);
+                ZipEncryptionOutput encrypted(ciphertext, _aes);
+                Z7_TRY(encrypted.start(_password, work.entry.crc));
+                Z7_TRY(encrypted.writeExact(work.bytes.data(), work.bytes.size()));
+                Z7_TRY(encrypted.finish());
+                work.bytes = ciphertext.takeBuffer();
+            }
+            work.payloadSize = work.bytes.size(); work.memory = true;
+            return {};
+        }
         Z7_TRY(work.compressed.open());
         if (deflate && automatic)
             Z7_TRY(work.raw.open());
@@ -727,40 +781,28 @@ class ZipWriter : public ArchiveWriter {
         return {};
     }
 
-    auto writeBatch(std::vector<ZipWork>& batch, CountedOutput& output, ZipProgress& progress) -> VoidResult {
+    auto writeBatch(std::vector<ZipWork>& batch, CountedOutput& output, ZipProgress& progress,
+                    BoundedWorkers& pool) -> VoidResult {
         std::atomic<bool> stop{false};
-        std::vector<std::future<VoidResult>> tasks;
-        tasks.reserve(batch.size());
-        for (auto& work : batch) {
-            tasks.emplace_back(std::async(std::launch::async, [this, &work, &stop] {
-                ZipWorkerProgress worker(work, stop);
-                return stage(work, worker);
+        std::vector<VoidResult> results(batch.size());
+        std::vector<std::future<void>> tasks;
+        // Join on every return path before worker progress state leaves scope.
+        struct Join { std::vector<std::future<void>>& tasks; std::atomic<bool>& stop;
+            ~Join() { stop = true; for (auto& t : tasks) if (t.valid()) t.wait(); }
+        } join{tasks, stop};
+        for (SizeT i = 0; i < batch.size(); ++i)
+            tasks.push_back(pool.submit([&, i] {
+                ZipWorkerProgress worker(batch[i], stop);
+                results[i] = stage(batch[i], worker);
             }));
-        }
         for (SizeT i = 0; i < tasks.size(); ++i) {
-            auto& task = tasks[i];
-            while (task.wait_for(std::chrono::milliseconds(25)) != std::future_status::ready) {
-                if (!progress.report()) {
-                    stop = true;
-                    return ErrorCode::ProgressAbort;
-                }
-            }
-            auto result = task.get();
-            if (!result) {
-                stop = true;
-                return result.error();
-            }
-            if (!progress.report()) {
-                stop = true;
-                return ErrorCode::ProgressAbort;
-            }
-            result = writeStaged(output, batch[i], &progress);
-            if (result)
-                result = progress.finishItem();
-            if (!result) {
-                stop = true;
-                return result.error();
-            }
+            while (tasks[i].wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+                if (!progress.report()) return ErrorCode::ProgressAbort;
+            tasks[i].get();
+            Z7_TRY(results[i]);
+            if (!progress.report()) return ErrorCode::ProgressAbort;
+            Z7_TRY(writeStaged(output, batch[i], &progress));
+            Z7_TRY(progress.finishItem());
         }
         return {};
     }
@@ -770,11 +812,11 @@ class ZipWriter : public ArchiveWriter {
         entry.off = out.size();
         entry.method = entry.encrypted && _aes ? 99 : entry.actualMethod;
         entry.csize = work.payloadSize;
-        if (entry.encrypted)
+        if (entry.encrypted && !work.memory)
             entry.csize += _aes ? kWzAesSaltSize + kWzAesPwdVerifSize + kWzAesMacSize : 12;
         Z7_TRY(writeLocal(out, entry, entry.csize >= UINT32_MAX || entry.usize >= UINT32_MAX));
-        if (!work.payload)
-            return {};
+        if (work.memory) return out.writeExact(work.bytes.data(), work.bytes.size());
+        if (!work.payload) return {};
         Z7_TRY(work.payload->rewind());
         if (!entry.encrypted)
             return copyStream(work.payload->input(), out, progress, false);
@@ -787,7 +829,7 @@ class ZipWriter : public ArchiveWriter {
     auto writeDirect(io::RandomAccessWriter& seekable, UInt64 base, CountedOutput& out, ZipWork& work,
                      codec::IProgress& progress) -> VoidResult {
         auto& entry = work.entry;
-        const bool deflate = work.input && _level && _method == Method::Deflate;
+        const bool deflate = work.input && _level && _method != Method::Store;
         entry.actualMethod = deflate ? 8 : 0;
         entry.method = entry.encrypted ? 99 : entry.actualMethod;
         entry.off = out.size();

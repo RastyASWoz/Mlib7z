@@ -11,21 +11,29 @@
 #include <cstring>
 #include <ctime>
 #include <vector>
+#include <thread>
+#include <algorithm>
 
 namespace lib7z::archive {
 namespace {
 
 class GzWriter : public ArchiveWriter {
     UInt32 _level = 5;
+    UInt32 _threads = std::min(8u, std::max(1u, std::thread::hardware_concurrency()));
 
   public:
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 count) -> VoidResult override {
+        if (count && (!names || !values)) return ErrorCode::InvalidArg;
         for (UInt32 i = 0; i < count; ++i) {
             if (names[i] == "mx") {
                 const auto* level = std::get_if<UInt32>(&values[i]);
                 if (!level || *level > 9)
                     return ErrorCode::InvalidArg;
                 _level = *level;
+            } else if (names[i] == "threads") {
+                const auto* value = std::get_if<UInt32>(&values[i]);
+                if (!value || !*value) return ErrorCode::InvalidArg;
+                _threads = std::min(*value, UInt32{8});
             }
         }
         return {};
@@ -49,6 +57,7 @@ class GzWriter : public ArchiveWriter {
             return ErrorCode::Unsupported;
         const codec::CoderProperty level{codec::CoderPropID::Level, _level};
         Z7_TRY(encoder->setProperties(&level, 1));
+        Z7_TRY(encoder->setNumThreads(_threads));
 
         // Write gzip header
         Byte hdr[10] = {0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3}; // Deflate, no flags, Unix OS

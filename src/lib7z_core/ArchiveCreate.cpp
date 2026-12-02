@@ -219,18 +219,12 @@ class CreateCallback : public lib7z::archive::IArchiveUpdateCallback {
         if (index >= _files.size())
             return ErrorCode::InvalidArg;
 #ifdef _WIN32
-        const HANDLE file = CreateFileW(
-            _files[index].path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr, OPEN_EXISTING, _files[index].isDir ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
+        WIN32_FILE_ATTRIBUTE_DATA attrs{};
+        if (!GetFileAttributesExW(_files[index].path.c_str(), GetFileExInfoStandard, &attrs))
             return ErrorCode::ReadError;
-        FILETIME stamp{};
-        const BOOL success = GetFileTime(file, nullptr, nullptr, &stamp);
-        CloseHandle(file);
-        if (!success)
-            return ErrorCode::ReadError;
-        const auto converted =
-            lib7z::time::fromNtfs((static_cast<lib7z::UInt64>(stamp.dwHighDateTime) << 32) | stamp.dwLowDateTime);
+        const auto converted = lib7z::time::fromNtfs(
+            (static_cast<lib7z::UInt64>(attrs.ftLastWriteTime.dwHighDateTime) << 32) |
+            attrs.ftLastWriteTime.dwLowDateTime);
         if (!converted)
             return ErrorCode::ReadError;
         *modified = *converted;
@@ -555,7 +549,7 @@ auto createArchive(const fs::path& archivePath, const std::vector<fs::path>& pat
         names.emplace_back("solidBlockSize");
         values.emplace_back(*options.solidBlockSize);
     }
-    if (options.threads && (format == "7z" || format == "zip")) {
+    if (options.threads && (format == "7z" || format == "zip" || format == "gzip" || format == "gz")) {
         names.emplace_back("threads");
         values.emplace_back(options.threads);
     }

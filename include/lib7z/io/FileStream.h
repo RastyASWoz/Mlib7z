@@ -20,6 +20,10 @@ class FileInStream : public RandomAccessReader {
     explicit FileInStream(FileReader&& file);
     ~FileInStream() override;
 
+    auto clone() const -> std::unique_ptr<RandomAccessReader> {
+        auto file = _file.clone();
+        return file ? std::make_unique<FileInStream>(std::move(*file)) : nullptr;
+    }
     auto open(const char* path) -> VoidResult { return _file.open(path); }
     auto close() -> void { _file.close(); }
     auto isOpen() const -> bool { return _file.isOpen(); }

@@ -2,6 +2,7 @@
 
 #include "lib7z/mlib7z.hpp"
 
+#include <chrono>
 #include <new>
 
 namespace mlib7z::detail {
@@ -11,6 +12,10 @@ namespace mlib7z::detail {
 class ProgressState {
     ProgressCallback _callback;
     ErrorCode _error = ErrorCode::Ok;
+    std::chrono::steady_clock::time_point _lastReport{};
+    ProgressPhase _lastPhase = ProgressPhase::None;
+    std::string _lastItem;
+    uint64_t _lastBytes = 0, _lastItemBytes = 0, _lastPhaseBytes = 0;
 
   public:
     ProgressInfo info;
@@ -21,9 +26,24 @@ class ProgressState {
 
     auto error() const -> ErrorCode { return _error; }
 
-    auto report() -> VoidResult {
+    auto report(bool force = true) -> VoidResult {
         if (_error != ErrorCode::Ok)
             return _error;
+        if (!_callback)
+            return {};
+        const auto now = std::chrono::steady_clock::now();
+        const bool boundary = info.phase != _lastPhase || info.currentItem != _lastItem ||
+                              (!_lastItemBytes && info.currentItemBytes) ||
+                              (!_lastPhaseBytes && info.phaseBytesWritten);
+        if (!force && !boundary && info.totalBytesProcessed - _lastBytes < (4u << 20) &&
+            now - _lastReport < std::chrono::milliseconds(16))
+            return {};
+        _lastReport = now;
+        _lastPhase = info.phase;
+        _lastItem = info.currentItem;
+        _lastBytes = info.totalBytesProcessed;
+        _lastItemBytes = info.currentItemBytes;
+        _lastPhaseBytes = info.phaseBytesWritten;
         try {
             if (_callback && !_callback(info))
                 _error = ErrorCode::ProgressAbort;
@@ -46,7 +66,7 @@ class ProgressState {
             info.phaseBytesWritten = info.currentItemBytes;
             info.phaseBytesExpected = info.currentItemTotalBytes;
         }
-        return report();
+        return report(false);
     }
 };
 

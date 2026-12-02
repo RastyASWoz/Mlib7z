@@ -129,6 +129,20 @@ class RandomAccessReader : public SequentialReader {
     }
 };
 
+// Optional cloning with an independent cursor at zero. Capabilities are
+// registered by constructors and removed by destructors; no vtable changes.
+// Subclasses that change input semantics must unregister the inherited factory
+// or register their own. The caller keeps the source alive throughout cloning.
+using ReaderCloneFactory = std::unique_ptr<RandomAccessReader> (*)(const RandomAccessReader&);
+auto registerReaderClone(const RandomAccessReader& reader, ReaderCloneFactory factory) -> void;
+auto unregisterReaderClone(const RandomAccessReader& reader) noexcept -> void;
+template<class Reader> auto registerReaderClone(const Reader& reader) -> void {
+    registerReaderClone(reader, [](const RandomAccessReader& source) -> std::unique_ptr<RandomAccessReader> {
+        return static_cast<const Reader&>(source).clone();
+    });
+}
+auto cloneReader(const RandomAccessReader& reader) -> std::unique_ptr<RandomAccessReader>;
+
 // ====================================================================
 // RandomAccessWriter — replaces IOutStream
 // ====================================================================

@@ -29,6 +29,7 @@ class FileReader {
     FileReader(FileReader&&) noexcept;
     FileReader& operator=(FileReader&&) noexcept;
 
+    auto clone() const -> std::unique_ptr<FileReader>;
     auto open(const char* path) -> VoidResult;
     auto openShared(const char* path, bool shareForWrite) -> VoidResult;
     auto close() -> void;

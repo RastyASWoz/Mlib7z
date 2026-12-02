@@ -1,5 +1,11 @@
 #include "lib7z/mlib7z.hpp"
 #include "lib7z/time/FileTime.h"
+#include "lib7z/io/FileStream.h"
+#include "lib7z/io/MemoryStream.h"
+#include "lib7z/io/ConcatenatedStream.h"
+#include "lib7z/io/SubStream.h"
+#include "../../src/lib7z_core/Archive/ParallelExtract.h"
+#include "../../src/lib7z_core/Compress/Rar5Memory.h"
 
 #include <algorithm>
 #include <chrono>
@@ -240,13 +246,158 @@ static void testSplitArchive(const fs::path& root) {
     }
 }
 
+static void testConcurrentRar(const fs::path& root) {
+    for (const char* fixture : {"rar5-m5.rar", "rar5-blake2sp.rar", "rar5-blake-encrypted.rar"}) {
+        const auto path = fs::path("tests/fixtures/rar") / fixture;
+        auto archive = mlib7z::Archive::open(path, u8"\u5BC6\u94A5\U0001F600-rar");
+        CHECK(archive);
+        if (!archive) continue;
+        const auto output = root / fixture;
+        mlib7z::ExtractOptions options;
+        uint64_t processed = 0;
+        options.onProgress = [&](const mlib7z::ProgressInfo& info) {
+            CHECK(info.totalBytesProcessed >= processed);
+            CHECK(info.currentItemBytes <= info.currentItemTotalBytes);
+            processed = info.totalBytesProcessed;
+            return true;
+        };
+        CHECK((*archive)->extractAll(output, options));
+        uint64_t expected = 0;
+        for (size_t index = 0; index < (*archive)->count(); ++index) {
+            const auto item = (*archive)->item(index);
+            CHECK(item);
+            if (!item || item->isDir) continue;
+            expected += item->size;
+            std::vector<uint8_t> bytes;
+            CHECK((*archive)->extractToMemory(index, bytes));
+            CHECK(readFile(output / fs::u8path(item->name)) == bytes);
+        }
+        CHECK(processed == expected);
+    }
+}
+
+static void testLargeStreamingZip(const fs::path& root) {
+    const auto input = root / "large-input";
+    CHECK(fs::create_directory(input));
+    std::vector<uint8_t> payload((17u << 20) + 13);
+    for (size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<uint8_t>(i * 37 + i / 251);
+    std::vector<fs::path> files{input / "first.bin", input / "second.bin"};
+    for (const auto& file : files) {
+        std::ofstream stream(file, std::ios::binary);
+        stream.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
+        CHECK(stream.good());
+    }
+    for (const char* encryption : {"", "ZipCrypto", "AES256"}) {
+        mlib7z::CreateOptions create;
+        create.format = "zip";
+        create.method = "Deflate";
+        create.compressionLevel = 1;
+        if (*encryption) { create.password = "stream-test"; create.encryptionMethod = encryption; }
+        const auto path = root / (std::string("large-") + encryption + ".zip");
+        CHECK(mlib7z::Archive::create(path, files, create));
+        auto archive = mlib7z::Archive::open(path, create.password);
+        CHECK(archive);
+        if (!archive) continue;
+        const auto output = root / (std::string("large-out-") + encryption);
+        mlib7z::ExtractOptions options;
+        uint64_t processed = 0;
+        options.onProgress = [&](const mlib7z::ProgressInfo& info) {
+            CHECK(info.totalBytesProcessed >= processed);
+            processed = info.totalBytesProcessed;
+            return true;
+        };
+        CHECK((*archive)->extractAll(output, options));
+        CHECK(processed == 2 * payload.size());
+        for (const auto& file : files) CHECK(readFile(output / file.filename()) == payload);
+        options.onProgress = [](const mlib7z::ProgressInfo& info) { return info.totalBytesProcessed < (1u << 20); };
+        const auto aborted = root / (std::string("large-abort-") + encryption);
+        CHECK((*archive)->extractAll(aborted, options).error() == mlib7z::ErrorCode::ProgressAbort);
+        for (const auto& file : files) CHECK(!fs::exists(aborted / file.filename()));
+        if (std::string(encryption) == "AES256") {
+            auto bytes = readFile(path);
+            auto le16 = [&](size_t offset) { return size_t(bytes[offset]) | (size_t(bytes[offset + 1]) << 8); };
+            const size_t mac = 30 + le16(26) + le16(28) + static_cast<size_t>((*archive)->item(0)->packedSize) - 1;
+            CHECK(mac < bytes.size());
+            if (mac < bytes.size()) {
+                bytes[mac] ^= 1;
+                auto corrupt = mlib7z::Archive::openMemory(bytes.data(), bytes.size(), create.password);
+                CHECK(corrupt);
+                if (corrupt) {
+                    CHECK((*corrupt)->extractAll(root / "bad-mac").error() == mlib7z::ErrorCode::WrongPassword);
+                    CHECK(!fs::exists(root / "bad-mac" / files.front().filename()));
+                }
+            }
+        }
+    }
+}
+
+static void testIndependentInputs(const fs::path& root) {
+    using namespace lib7z;
+    const auto path = root / "clone-input.bin";
+    { std::ofstream file(path, std::ios::binary); file << "0123456789abcdef"; }
+    io::FileInStream original;
+    CHECK(original.open(path.u8string().c_str()));
+    CHECK(original.seek(9, io::SeekOrigin::Set));
+    auto copy = archive::independentExtractReader(original);
+    CHECK(copy);
+    if (!copy) return;
+    Byte bytes[8]{};
+    CHECK(copy->readExact(bytes, 2)); CHECK(bytes[0] == '0');
+    CHECK(copy->readAt(8, bytes, 2).value() == 2); CHECK(bytes[0] == '8');
+    CHECK(copy->readAt(10, bytes, 2).value() == 2); CHECK(bytes[0] == 'a');
+    CHECK(copy->readExact(bytes, 2)); CHECK(bytes[0] == '2');
+    CHECK(original.readExact(bytes, 2)); CHECK(bytes[0] == '9');
+    io::ConcatenatedReader volumes;
+    CHECK(volumes.append(io::cloneReader(original)));
+    CHECK(volumes.append(io::cloneReader(original)));
+    auto joined = io::cloneReader(volumes);
+    CHECK(joined);
+    if (joined) {
+        CHECK(joined->seek(14, io::SeekOrigin::Set));
+        CHECK(joined->readExact(bytes, 4));
+        CHECK(std::string((char*)bytes, 4) == "ef01");
+    }
+    io::OffsetSubStream offset(io::cloneReader(original), 4);
+    auto shifted = io::cloneReader(offset);
+    CHECK(shifted);
+    if (shifted) { CHECK(shifted->readExact(bytes, 2)); CHECK(bytes[0] == '4'); }
+    const std::vector<Byte> data{'x', 'y', 'z'};
+    io::MemoryReader memory(data);
+    auto view = io::cloneReader(memory);
+    CHECK(view);
+    if (view) { CHECK(view->readExact(bytes, 2)); CHECK(bytes[0] == 'x'); }
+    class CustomReader : public io::MemoryReader {
+      public:
+        explicit CustomReader(const std::vector<Byte>& bytes) : MemoryReader(bytes) { io::unregisterReaderClone(*this); }
+    } custom(data);
+    CHECK(!io::cloneReader(custom));
+    io::MemoryReader copied(memory);
+    CHECK(io::cloneReader(copied));
+    io::ConcatenatedReader moved(std::move(volumes));
+    CHECK(io::cloneReader(moved));
+    // The same address must not retain a destroyed reader's factory.
+    auto transient = std::make_unique<io::MemoryReader>(data);
+    io::unregisterReaderClone(*transient);
+    CHECK(!io::cloneReader(*transient));
+    io::registerReaderClone(*transient);
+    CHECK(io::cloneReader(*transient));
+    using codec::rar::rar5DictionaryCapacity;
+    CHECK(rar5DictionaryCapacity(32u << 20, 5u << 20, false) == (8u << 20));
+    CHECK(rar5DictionaryCapacity(32u << 20, 9u << 20, false) == (16u << 20));
+    CHECK(rar5DictionaryCapacity(32u << 20, 5u << 20, true) == (32u << 20));
+    CHECK(rar5DictionaryCapacity(1u << 20, 0, false) == (8u << 20));
+}
+
 int main() {
     try {
         const TempDirectory temporary;
+        testIndependentInputs(temporary.path);
         testExtraction("tests/corpus/archives/test_zip.zip", temporary.path / "zip");
         testExtraction("tests/corpus/archives/test_7z.7z", temporary.path / "7z");
         testUnsafePath(temporary.path);
         testSplitArchive(temporary.path);
+        testConcurrentRar(temporary.path);
+        testLargeStreamingZip(temporary.path);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL: %s\n", error.what());
         ++failures;

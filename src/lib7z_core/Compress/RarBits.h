@@ -12,7 +12,7 @@ struct Invalid {
     ErrorCode error = ErrorCode::DataError;
 };
 class Bits {
-    Byte _buffer[65536];
+    std::vector<Byte> _buffer;
     const Byte* _next;
     const Byte* _end;
     io::SequentialReader* _stream = nullptr;
@@ -29,19 +29,26 @@ class Bits {
         UInt64 used = bytesUsed();
         if (_progress && !_progress->onProgress(&used, _written))
             throw Invalid{ErrorCode::ProgressAbort};
-        SizeT size = (SizeT)std::min<UInt64>(sizeof(_buffer), _inputLimit / 8 - _received);
-        auto result = _stream->read(_buffer, size);
+        SizeT size = (SizeT)std::min<UInt64>(_buffer.size(), _inputLimit / 8 - _received);
+        auto result = _stream->read(_buffer.data(), size);
         if (!result)
             throw Invalid{result.error()};
         _received += result.value();
-        _next = _buffer;
-        _end = _buffer + result.value();
+        _next = _buffer.data();
+        _end = _next + result.value();
         if (_next == _end)
             _stream = nullptr;
         return _next != _end;
     }
 
     void fill(unsigned count) {
+        if (_count < count && _next != _end && _end - _next >= 4 && _count <= 32) {
+            const UInt32 word =
+                (UInt32(_next[0]) << 24) | (UInt32(_next[1]) << 16) | (UInt32(_next[2]) << 8) | _next[3];
+            _bits = (_bits << 32) | word;
+            _next += 4;
+            _count += 32;
+        }
         while (_count < count && (_next != _end || refill())) {
             _bits = (_bits << 8) | *_next++;
             _count += 8;
@@ -58,8 +65,9 @@ class Bits {
     Bits(const Byte* data, SizeT size)
         : _next(data), _end(size ? data + size : data), _limit(bitSize(size)), _inputLimit(_limit) {}
     Bits(io::SequentialReader& stream, std::optional<UInt64> size, IProgress* progress, const UInt64& written)
-        : _next(_buffer),
-          _end(_buffer),
+        : _buffer(256 * 1024),
+          _next(_buffer.data()),
+          _end(_buffer.data()),
           _stream(&stream),
           _progress(progress),
           _written(&written),
@@ -67,8 +75,13 @@ class Bits {
           _inputLimit(_limit) {}
 
     UInt32 peek(unsigned count) {
+        if (!count)
+            return 0;
+        if (_count < count)
+            fill(count);
+        if (count <= _count && count <= _limit - _position)
+            return (UInt32)(_bits >> (_count - count)) & (UInt32(-1) >> (32 - count));
         unsigned need = (unsigned)std::min<UInt64>(count, _limit - _position);
-        fill(need);
         unsigned available = std::min(need, _count);
         UInt64 mask = (UInt64(1) << available) - 1;
         UInt32 value = (UInt32)((_bits >> (_count - available)) & mask);
@@ -113,8 +126,9 @@ class Bits {
     }
 };
 class Huffman {
-    static constexpr unsigned kLookupBits = 9;
+    static constexpr unsigned kLookupBits = 11;
     std::array<UInt32, 16> _counts{}, _codes{}, _starts{};
+    std::array<UInt32, 16> _limits{};
     std::array<UInt16, 1 << kLookupBits> _lookup{};
     std::vector<UInt16> _symbols;
 
@@ -135,6 +149,7 @@ class Huffman {
             if (code + _counts[length] > (1u << length))
                 throw Invalid{};
             _codes[length] = code;
+            _limits[length] = (code + _counts[length]) << (15 - length);
             _starts[length] = start;
             start += _counts[length];
             for (SizeT i = 0; i < size; ++i)
@@ -149,15 +164,15 @@ class Huffman {
         }
     }
     UInt32 decode(Bits& bits) const {
-        UInt16 entry = _lookup[bits.peek(kLookupBits)];
+        UInt32 prefix = bits.peek(15);
+        UInt16 entry = _lookup[prefix >> (15 - kLookupBits)];
         if (entry) {
             bits.consume(entry >> 12);
             return entry & 0xFFF;
         }
-        UInt32 prefix = bits.peek(15);
         for (unsigned length = kLookupBits + 1; length <= 15; ++length) {
-            UInt32 value = prefix >> (15 - length);
-            if (value >= _codes[length] && value - _codes[length] < _counts[length]) {
+            if (prefix < _limits[length]) {
+                UInt32 value = prefix >> (15 - length);
                 bits.consume(length);
                 return _symbols[_starts[length] + value - _codes[length]];
             }

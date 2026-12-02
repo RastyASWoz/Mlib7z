@@ -19,10 +19,17 @@ class MemoryReader : public RandomAccessReader {
 
   public:
     // Construct from existing memory (does NOT copy — caller owns lifetime)
-    MemoryReader(const Byte* data, SizeT size) : _data(data), _size(size), _position(0) {}
+    MemoryReader(const Byte* data, SizeT size) : _data(data), _size(size), _position(0) { registerReaderClone(*this); }
 
     // Construct from a vector (references its data — caller owns lifetime)
-    explicit MemoryReader(const std::vector<Byte>& vec) : _data(vec.data()), _size(vec.size()), _position(0) {}
+    explicit MemoryReader(const std::vector<Byte>& vec) : MemoryReader(vec.data(), vec.size()) {}
+    MemoryReader(const MemoryReader& other) : MemoryReader(other._data, other._size) { _position = other._position; }
+    auto operator=(const MemoryReader&) -> MemoryReader& = default;
+    ~MemoryReader() override { unregisterReaderClone(*this); }
+
+    auto clone() const -> std::unique_ptr<RandomAccessReader> {
+        return std::make_unique<MemoryReader>(_data, _size);
+    }
 
     auto read(Byte* buffer, SizeT size) -> Result<SizeT> override {
         SizeT avail = _size - _position;

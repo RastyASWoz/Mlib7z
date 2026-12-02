@@ -6,6 +6,8 @@
 
 #include "../../Compress/RarBits.h"
 #include "../HandlerUtil.h"
+#include "../ParallelExtract.h"
+#include "../../Compress/Rar5Memory.h"
 #include "Blake2.h"
 #include "CpuArch.h"
 #include "RarCrypto.h"
@@ -80,9 +82,11 @@ class PackedReader : public io::SequentialReader {
     SizeT _index = 0;
     UInt64 _offset = 0;
     UInt32 _crc = CRC_INIT_VAL;
+    std::mutex* _mutex;
 
   public:
-    PackedReader(io::RandomAccessReader& stream, const std::vector<RarPart>& parts) : _stream(stream), _parts(parts) {}
+    PackedReader(io::RandomAccessReader& stream, const std::vector<RarPart>& parts, std::mutex* mutex)
+        : _stream(stream), _parts(parts), _mutex(mutex) {}
 
     auto read(Byte* bytes, SizeT size) -> Result<SizeT> override {
         if (!size)
@@ -91,8 +95,17 @@ class PackedReader : public io::SequentialReader {
             const auto& part = _parts[_index];
             SizeT count = (SizeT)std::min<UInt64>(size, part.size - _offset);
             if (count) {
-                io::SubReader input(_stream, part.offset + _offset, count);
-                Z7_TRY(input.readExact(bytes, count));
+                {
+                    std::unique_lock<std::mutex> lock;
+                    if (_mutex) lock = std::unique_lock<std::mutex>(*_mutex);
+                    SizeT done = 0;
+                    while (done < count) {
+                        auto result = _stream.readAt(part.offset + _offset + done, bytes + done, count - done);
+                        if (!result) return result.error();
+                        if (!result.value()) return ErrorCode::UnexpectedEnd;
+                        done += result.value();
+                    }
+                }
                 if (part.packedCrc)
                     _crc = CrcUpdate(_crc, bytes, count);
                 _offset += count;
@@ -200,6 +213,8 @@ class RarReader : public ArchiveReader {
     bool _rar5 = false, _opened = false;
     bool _headerEncrypted = false;
     std::map<std::string, rarCrypto::Key> _keys;
+    UInt32 _threads = 0;
+    std::mutex _readMutex, _keyMutex;
     auto key3(const Byte* salt) -> rarCrypto::Key {
         if (_password.empty())
             throw Invalid{ErrorCode::PasswordRequired};
@@ -719,13 +734,14 @@ class RarReader : public ArchiveReader {
     }
 
     auto decodeFileData(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress,
-                        const rarCrypto::Key* key) -> VoidResult {
+                        const rarCrypto::Key* key, bool independent) -> VoidResult {
         const auto& file = _files[index];
         if (file.item.isDir)
             return {};
         if (key && file.packed % 16)
             return ErrorCode::DataError;
-        PackedReader packed(*_stream, file.parts);
+        auto inputCopy = independent ? independentExtractReader(*_stream) : nullptr;
+        PackedReader packed(inputCopy ? *inputCopy : *_stream, file.parts, inputCopy ? nullptr : &_readMutex);
         alignas(16) Byte encryptedBuffer[65536];
         std::optional<rarCrypto::CbcDecoder> cipher;
         std::optional<EncryptedReader> encrypted;
@@ -753,7 +769,8 @@ class RarReader : public ArchiveReader {
             if (progress && !progress->onProgress(&done, &done))
                 return ErrorCode::ProgressAbort;
         } else if (usesDictionary(file)) {
-            decoder = std::move(_decoder);
+            if (!independent)
+                decoder = std::move(_decoder);
             if (!decoder)
                 decoder = core::CodecRegistry::instance().createDecoder(_rar5 ? 0x40302 : 0x40301);
             if (!decoder)
@@ -776,18 +793,20 @@ class RarReader : public ArchiveReader {
                 return ErrorCode::ProgressAbort;
         }
         Z7_TRY(output.verify());
-        if (decoder) {
+        if (decoder && !independent) {
             _decoder = std::move(decoder);
             _nextSolidIndex = index + 1;
         }
         return {};
     }
 
-    auto decodeFile(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress) -> VoidResult {
+    auto decodeFile(SizeT index, io::SequentialWriter* destination, codec::IProgress* progress,
+                    bool independent = false) -> VoidResult {
         const auto& file = _files[index];
         std::optional<rarCrypto::Key> key;
         try {
             if (file.item.encrypted && !file.item.isDir) {
+                std::lock_guard<std::mutex> lock(_keyMutex);
                 if (_password.empty())
                     return ErrorCode::PasswordRequired;
                 if (file.encryption5)
@@ -796,7 +815,7 @@ class RarReader : public ArchiveReader {
                     key = key3(file.encryption3->hasSalt ? file.encryption3->salt.data() : nullptr);
             }
         } catch (const Invalid& error) { return error.error; }
-        auto result = decodeFileData(index, destination, progress, key ? &*key : nullptr);
+        auto result = decodeFileData(index, destination, progress, key ? &*key : nullptr, independent);
         // Without a password check, corrupt plaintext is also the only indication of a wrong password.
         if (!result && key && (!file.encryption5 || !file.encryption5->hasCheck) &&
             (result.error() == ErrorCode::DataError || result.error() == ErrorCode::CRCError ||
@@ -849,7 +868,12 @@ class RarReader : public ArchiveReader {
 
   public:
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 count) -> VoidResult override {
-        for (UInt32 i = 0; i < count; ++i)
+        for (UInt32 i = 0; i < count; ++i) {
+            if (names && names[i] == "mt") {
+                if (auto value = std::get_if<UInt32>(&values[i])) _threads = *value;
+                else if (auto enabled = std::get_if<bool>(&values[i])) _threads = *enabled ? 0 : 1;
+                else return ErrorCode::InvalidArg;
+            }
             if (names && names[i] == "password") {
                 auto value = std::get_if<std::string>(&values[i]);
                 if (!value)
@@ -861,6 +885,7 @@ class RarReader : public ArchiveReader {
                 if (_stream && _headerEncrypted)
                     Z7_TRY(openHeaders());
             }
+        }
         return {};
     }
     auto open(std::unique_ptr<io::RandomAccessReader> stream, const UInt64* maximum, IArchiveOpenCallback*)
@@ -912,10 +937,43 @@ class RarReader : public ArchiveReader {
             count = (UInt32)_files.size();
         if (count && ((!all && !indices) || (!testMode && !callback)))
             return ErrorCode::InvalidArg;
-        for (UInt32 i = 0; i < count; ++i) {
+        const UInt32 threads = std::min(8u, _threads ? _threads : std::max(1u, std::thread::hardware_concurrency()));
+        auto* concurrent = IArchiveConcurrentExtractCallback::find(callback);
+        auto candidate = [&](UInt32 index) {
+            if (index >= _files.size() || _files[index].solid || _files[index].item.isDir)
+                return false;
+            // Retain the dictionary for the head of a following solid chain.
+            for (SizeT next = SizeT(index) + 1; next < _files.size(); ++next)
+                if (usesDictionary(_files[next])) return !_files[next].solid;
+            return true;
+        };
+        for (UInt32 i = 0; i < count;) {
             UInt32 index = all ? i : indices[i];
             if (index >= _files.size())
                 return ErrorCode::InvalidArg;
+            if (_rar5 && threads > 1 && (testMode || concurrent) && candidate(index)) {
+                std::vector<UInt32> batch;
+                UInt64 memory = 0;
+                for (UInt32 scan = i; scan < count && batch.size() < threads; ++scan) {
+                    UInt32 next = all ? scan : indices[scan];
+                    if (!candidate(next)) break;
+                    // Dictionary plus worst-case filter/scratch storage and input.
+                    const UInt64 footprint = codec::rar::rar5DictionaryCapacity(SizeT{1} << _files[next].dictionary,
+                        _files[next].item.size, false) + (UInt64{9} << 20);
+                    if (footprint > (UInt64{256} << 20) - memory) break;
+                    batch.push_back(next);
+                    memory += footprint;
+                }
+                if (batch.size() > 1 && (testMode || concurrent->supportsConcurrentExtract(batch.data(), (UInt32)batch.size()))) {
+                    _decoder.reset();
+                    Z7_TRY(extractParallelBatch(batch, testMode, callback,
+                        [&](UInt32 job, io::SequentialWriter* output, codec::IProgress* progress) {
+                            return decodeFile(job, output, progress, true);
+                        }));
+                    i += (UInt32)batch.size();
+                    continue;
+                }
+            }
             std::unique_ptr<io::SequentialWriter> output;
             if (!testMode)
                 Z7_TRY(callback->getStream(index, &output, 0));
@@ -925,6 +983,7 @@ class RarReader : public ArchiveReader {
             Z7_TRY(decodeFile(index, output.get(), callback));
             if (callback)
                 Z7_TRY(callback->setOperationResult(0));
+            ++i;
         }
         return {};
     }

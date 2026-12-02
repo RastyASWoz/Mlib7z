@@ -1,6 +1,7 @@
 // Archive.cpp — Modern C++17 facade implementation for Mlib7z
 
 #include "lib7z/archive/Archive.h"
+#include "lib7z/archive/ConcurrentExtract.h"
 
 #include "lib7z/archive/VolumeResolver.h"
 #include "lib7z/core/ArchiveRegistry.h"
@@ -29,6 +30,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <map>
 #include <new>
 #include <stdexcept>
 #include <system_error>
@@ -40,6 +42,37 @@
     #include <fcntl.h>
     #include <sys/stat.h>
 #endif
+
+namespace lib7z::archive {
+namespace {
+struct ConcurrentCallbacks {
+    std::mutex mutex;
+    std::unordered_map<IArchiveExtractCallback*, IArchiveConcurrentExtractCallback*> callbacks;
+};
+auto concurrentCallbacks() -> ConcurrentCallbacks& {
+    static ConcurrentCallbacks registry;
+    return registry;
+}
+} // namespace
+
+IArchiveConcurrentExtractCallback::IArchiveConcurrentExtractCallback(IArchiveExtractCallback* callback)
+    : _callback(callback) {
+    auto& registry = concurrentCallbacks();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    registry.callbacks.emplace(callback, this);
+}
+IArchiveConcurrentExtractCallback::~IArchiveConcurrentExtractCallback() {
+    auto& registry = concurrentCallbacks();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    registry.callbacks.erase(_callback);
+}
+auto IArchiveConcurrentExtractCallback::find(IArchiveExtractCallback* callback) -> IArchiveConcurrentExtractCallback* {
+    auto& registry = concurrentCallbacks();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    const auto found = registry.callbacks.find(callback);
+    return found == registry.callbacks.end() ? nullptr : found->second;
+}
+} // namespace lib7z::archive
 
 namespace mlib7z {
 
@@ -234,6 +267,10 @@ struct ActiveOutput {
     lib7z::io::FileOutStream file;
     std::filesystem::path path;
     std::shared_ptr<detail::ProgressState> progress;
+    std::function<VoidResult(uint64_t)> advance;
+    bool direct = false;
+    bool finished = false;
+    std::optional<lib7z::FileTime> mTime;
     bool committed = false;
     bool owned = false;
 
@@ -302,7 +339,7 @@ class DiskWriteQueue {
         }
     }
   public:
-    DiskWriteQueue() { _pool.reserve(32); _worker = std::thread([this] { run(); }); }
+    DiskWriteQueue() { _pool.reserve(16); _worker = std::thread([this] { run(); }); }
     ~DiskWriteQueue() {
         (void)drain();
         { std::lock_guard<std::mutex> lock(_mutex); _stop = true; }
@@ -312,7 +349,7 @@ class DiskWriteQueue {
     auto submit(std::shared_ptr<ActiveOutput> output, const lib7z::Byte* data, size_t size,
                 bool finish = false, std::optional<lib7z::FileTime> mTime = {}) -> VoidResult {
         std::unique_lock<std::mutex> lock(_mutex);
-        _space.wait(lock, [&] { return _pending < 32 || _error != ErrorCode::Ok; });
+        _space.wait(lock, [&] { return _pending < 16 || _error != ErrorCode::Ok; });
         if (_error != ErrorCode::Ok) return _error;
         Task task;
         task.output = std::move(output);
@@ -344,22 +381,33 @@ class ProgressOutput : public lib7z::io::SequentialWriter {
         : _output(std::move(output)), _queue(std::move(queue)) {}
 
     auto write(const lib7z::Byte* data, lib7z::SizeT size) -> Result<lib7z::SizeT> override {
-        Z7_TRY(_output->progress->report());
         lib7z::SizeT written = 0;
         while (written < size) {
-            const auto limit = _output->progress->hasCallback() ? lib7z::SizeT{256 * 1024} : lib7z::SizeT{1 << 20};
+            const auto limit = lib7z::SizeT{512 * 1024};
             const auto chunk = std::min(size - written, limit);
-            Z7_TRY(_queue->submit(_output, data + written, chunk));
+            if (_queue) {
+                Z7_TRY(_queue->submit(_output, data + written, chunk));
+            } else {
+                Z7_TRY(_output->file.writeExact(data + written, chunk));
+            }
             written += chunk;
-            Z7_TRY(_output->progress->advance(chunk));
+            Z7_TRY(_output->advance ? _output->advance(chunk) : _output->progress->advance(chunk));
         }
         return written;
     }
 
-    auto flush() -> VoidResult override { return _queue->drain(); }
+    auto flush() -> VoidResult override {
+        if (_queue) return _queue->drain();
+        if (_output->finished) return {};
+        Z7_TRY(_output->file.flush());
+        if (_output->mTime) Z7_TRY(_output->file.setMTime(*_output->mTime));
+        _output->file.close();
+        _output->finished = true;
+        return {};
+    }
 };
 
-class DiskExtractCallback : public CountingExtractCallback {
+class DiskExtractCallback : public CountingExtractCallback, public lib7z::archive::IArchiveConcurrentExtractCallback {
     struct PathMetadata {
         std::filesystem::path path;
         std::optional<lib7z::FileTime> mTime;
@@ -389,11 +437,30 @@ class DiskExtractCallback : public CountingExtractCallback {
     std::unordered_set<std::filesystem::path> _openedPaths;
     bool _pending = false;
     bool _failed = false;
+    struct ConcurrentItem {
+        std::shared_ptr<ActiveOutput> output;
+        std::optional<PathMetadata> metadata;
+        std::string name;
+        uint64_t size = 0, bytes = 0;
+    };
+    std::map<lib7z::UInt32, ConcurrentItem> _concurrent;
+    std::mutex _concurrentMutex;
+
+    void selectConcurrentItem(const ConcurrentItem& item) {
+        auto& info = _progress->info;
+        info.currentItem = item.name;
+        info.currentItemBytes = item.bytes;
+        info.currentItemTotalBytes = item.size;
+        info.phase = ProgressPhase::Writing;
+        info.phaseBytesWritten = item.bytes;
+        info.phaseBytesExpected = item.size;
+    }
 
   public:
     DiskExtractCallback(const Archive& archive, std::filesystem::path destination, const ExtractOptions& options,
                         std::optional<lib7z::UInt32> target = {})
         : CountingExtractCallback(archive, options.errorPolicy),
+          IArchiveConcurrentExtractCallback(this),
           _archive(archive),
           _destination(std::move(destination)),
           _options(options),
@@ -404,6 +471,8 @@ class DiskExtractCallback : public CountingExtractCallback {
         (void)_queue->drain();
         if (_active)
             _active->discard();
+        for (auto& item : _concurrent)
+            if (item.second.output) item.second.output->discard();
     }
 
     auto initialize(const std::vector<lib7z::UInt32>& selected) -> VoidResult {
@@ -424,8 +493,81 @@ class DiskExtractCallback : public CountingExtractCallback {
 
     auto progressError() const -> ErrorCode { return _progress->error(); }
 
+    bool supportsConcurrentExtract(const lib7z::UInt32* indices, lib7z::UInt32 count) const override {
+        if (_target || _options.errorPolicy != ErrorPolicy::Abort)
+            return false;
+        std::vector<std::filesystem::path> paths;
+        for (lib7z::UInt32 i = 0; i < count; ++i) {
+            auto item = _archive.item(indices[i]);
+            if (!item || item->isDir || item->isAltStream || !item->symLink.empty() || !item->hardLink.empty())
+                return false;
+            auto relative = safeRelativePath(item->name);
+            if (!relative) return false;
+            auto path = _options.stripPath ? relative->filename() : *relative;
+            for (const auto& other : paths) {
+                auto left = path.begin(), right = other.begin();
+                while (left != path.end() && right != other.end() && samePath(*left, *right)) { ++left; ++right; }
+                // A repeated destination or file/parent conflict needs archive order.
+                if (left == path.end() || right == other.end()) return false;
+            }
+            paths.push_back(std::move(path));
+        }
+        return true;
+    }
+
+    auto getConcurrentStream(lib7z::UInt32 index, std::unique_ptr<lib7z::io::SequentialWriter>* output)
+        -> VoidResult override {
+        std::lock_guard<std::mutex> lock(_concurrentMutex);
+        Z7_TRY(getStream(index, output, 0));
+        auto& item = _concurrent[index];
+        item.name = _progress->info.currentItem;
+        item.size = _progress->info.currentItemTotalBytes;
+        item.output = std::move(_active);
+        item.metadata = std::move(_pendingMetadata);
+        _pendingMetadata.reset();
+        _pending = false;
+        if (item.output) {
+            item.output->direct = true;
+            if (_options.preserveTimestamps && item.metadata) item.output->mTime = item.metadata->mTime;
+            *output = std::make_unique<ProgressOutput>(item.output, nullptr);
+        }
+        if (item.output) item.output->advance = [this, index](uint64_t bytes) -> VoidResult {
+            std::lock_guard<std::mutex> guard(_concurrentMutex);
+            if (_progress->error() != ErrorCode::Ok) return _progress->error();
+            _concurrent.at(index).bytes += bytes;
+            _progress->info.totalBytesProcessed += bytes;
+            _progress->info.totalBytesWritten += bytes;
+            // Keep one foreground file while all workers advance the global total.
+            selectConcurrentItem(_concurrent.begin()->second);
+            return _progress->report(false);
+        };
+        return {};
+    }
+
+    bool onConcurrentProgress(lib7z::UInt32) override {
+        std::lock_guard<std::mutex> lock(_concurrentMutex);
+        return _progress->report(false).has_value();
+    }
+
+    auto finishConcurrentItem(lib7z::UInt32 index, ErrorCode error) -> VoidResult override {
+        std::lock_guard<std::mutex> lock(_concurrentMutex);
+        auto found = _concurrent.find(index);
+        if (found == _concurrent.end()) return ErrorCode::InvalidArg;
+        auto& item = found->second;
+        beginItem(index);
+        _active = std::move(item.output);
+        _pendingMetadata = std::move(item.metadata);
+        _failed = false;
+        _pending = true;
+        selectConcurrentItem(item);
+        auto result = error == ErrorCode::Ok ? setOperationResult(0) : failItem(error);
+        _pending = false;
+        _concurrent.erase(found);
+        return result;
+    }
+
     auto onProgress(const lib7z::UInt64*, const lib7z::UInt64*) -> bool override {
-        return _progress->report().has_value();
+        return _progress->report(false).has_value();
     }
 
     auto onExtractProgress(lib7z::archive::ExtractPhase phase, lib7z::UInt64 completed, lib7z::UInt64 expected)
@@ -451,10 +593,11 @@ class DiskExtractCallback : public CountingExtractCallback {
             info.totalBytesRead += completed - previous;
         if (next == ProgressPhase::Decoding)
             info.totalBytesEncoded += completed - previous;
+        const bool changed = info.phase != next;
         info.phase = next;
         info.phaseBytesWritten = completed;
         info.phaseBytesExpected = expected;
-        return _progress->report().has_value();
+        return _progress->report(changed || (expected && completed == expected)).has_value();
     }
 
     auto failItem(ErrorCode error) -> VoidResult {
@@ -487,7 +630,9 @@ class DiskExtractCallback : public CountingExtractCallback {
         if (_active) {
             const auto stamp = _options.preserveTimestamps && _pendingMetadata ? _pendingMetadata->mTime : std::optional<lib7z::FileTime>{};
             _active->committed = true;
-            auto queued = _queue->submit(_active, nullptr, 0, true, stamp);
+            auto queued = _active->direct
+                ? (_active->finished ? VoidResult{} : VoidResult{ErrorCode::WriteError})
+                : _queue->submit(_active, nullptr, 0, true, stamp);
             if (!queued) {
                 _active->committed = false;
                 return failItem(queued.error());
@@ -675,7 +820,7 @@ class DiskExtractCallback : public CountingExtractCallback {
             _active->progress = _progress;
             Z7_TRY(_active->file.createAlways(path.u8string().c_str()));
             _active->owned = true;
-            if (item.size > 16ull * 1024 * 1024)
+            if (item.size >= (1u << 20))
                 (void)_active->file.preallocate(item.size);
             *output = std::make_unique<ProgressOutput>(_active, _queue);
         }

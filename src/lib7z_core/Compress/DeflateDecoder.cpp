@@ -170,7 +170,7 @@ public:
     unsigned bits = 0;
     void init(io::SequentialReader& stream, UInt64 limit, IProgress* progress, const UInt64& written) {
         _stream = &stream; _limit = limit; _progress = progress; _written = &written;
-        _readSize = progress ? 32768 : kInputSize;
+        _readSize = kInputSize;
         p = end = _input.get(); _received = buf = bits = 0;
         _failed = _eof = false; _error = ErrorCode::Ok;
     }
@@ -289,7 +289,7 @@ public:
         };
         do {
             if (!readBlockHeader() || _br.failed()) return _br.error(ErrorCode::DataError);
-            const SizeT blockBatch = progress && _stored ? 32768 : kOutputSize;
+            const SizeT blockBatch = kOutputSize;
             _br.setReadSize(blockBatch);
             if (static_cast<SizeT>(out - base) >= blockBatch) Z7_TRY(flush());
             end = base + blockBatch;

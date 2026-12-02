@@ -21,8 +21,24 @@ class OffsetSubStream : public RandomAccessReader {
 
   public:
     OffsetSubStream(std::unique_ptr<RandomAccessReader> reader, UInt64 baseOffset)
-        : _reader(std::move(reader)), _baseOffset(baseOffset) {}
+        : _reader(std::move(reader)), _baseOffset(baseOffset) { registerReaderClone(*this); }
+    OffsetSubStream(OffsetSubStream&& other) : OffsetSubStream(std::move(other._reader), other._baseOffset) {
+        _position = other._position;
+    }
+    auto operator=(OffsetSubStream&& other) -> OffsetSubStream& {
+        if (this != &other) {
+            _reader = std::move(other._reader);
+            _baseOffset = other._baseOffset;
+            _position = other._position;
+        }
+        return *this;
+    }
+    ~OffsetSubStream() override { unregisterReaderClone(*this); }
 
+    auto clone() const -> std::unique_ptr<RandomAccessReader> {
+        auto copy = _reader ? cloneReader(*_reader) : nullptr;
+        return copy ? std::make_unique<OffsetSubStream>(std::move(copy), _baseOffset) : nullptr;
+    }
     auto baseOffset() const -> UInt64 { return _baseOffset; }
 
     auto size() -> Result<UInt64> override {

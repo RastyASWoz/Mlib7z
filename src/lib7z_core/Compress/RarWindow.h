@@ -39,6 +39,11 @@ class Dictionary {
     UInt64 position() const { return _position; }
     SizeT history() const { return _history; }
     const Byte* at(UInt64 position) const { return _data.data() + offset(position); }
+    Byte* next() { return _data.data() + offset(_position); }
+    void commit(SizeT size) {
+        _position += size;
+        _history = std::min(_history + size, _data.size());
+    }
     SizeT contiguous(UInt64 position) const { return _data.size() - offset(position); }
     void trim(SizeT size) { _history = std::min(_history, size); }
 
@@ -60,7 +65,14 @@ class Dictionary {
             } else if (dest + count <= src || src + count <= dest) {
                 std::memcpy(dest, src, count);
             } else if (dest != src) {
-                for (SizeT i = 0; i < count; ++i)
+                SizeT i = 0;
+                if (distance >= sizeof(UInt64))
+                    for (; i + sizeof(UInt64) <= count; i += sizeof(UInt64)) {
+                        UInt64 word;
+                        std::memcpy(&word, src + i, sizeof(word));
+                        std::memcpy(dest + i, &word, sizeof(word));
+                    }
+                for (; i < count; ++i)
                     dest[i] = src[i];
             }
             _position += count;
@@ -77,7 +89,7 @@ struct Filter {
 };
 
 class WindowWriter {
-    static constexpr SizeT kChunkSize = 65536;
+    static constexpr SizeT kChunkSize = 512 * 1024;
     using ApplyFilter = void (*)(const Filter&, Byte*, std::vector<Byte>&);
 
     Dictionary& _dictionary;
@@ -92,7 +104,7 @@ class WindowWriter {
 
     void write(const Byte* data, SizeT size) {
         while (size) {
-            SizeT count = std::min(size, kChunkSize);
+            SizeT count = std::min(size, _expected < kChunkSize ? SizeT{65536} : kChunkSize);
             auto result = _output.writeExact(data, count);
             if (!result)
                 throw Invalid{result.error()};
@@ -148,10 +160,25 @@ class WindowWriter {
           _applyFilter(applyFilter),
           _start(dictionary.position()),
           _expected(expected),
-          _distanceLimit(distanceLimit) {}
+          _distanceLimit(distanceLimit),
+          _flushAt(expected > 65536 && expected < kChunkSize ? 65536 : kChunkSize) {}
 
     UInt64 position() const { return _dictionary.position() - _start; }
     const UInt64& written() const { return _written; }
+
+    Byte* literalData(SizeT& available) {
+        const UInt64 produced = position();
+        available = (SizeT)std::min<UInt64>(std::min(_expected, _flushAt) - produced,
+                                            _dictionary.contiguous(_dictionary.position()));
+        if (!available)
+            throw Invalid{};
+        return _dictionary.next();
+    }
+    void commitLiterals(SizeT size) {
+        _dictionary.commit(size);
+        if (position() == _flushAt)
+            flush();
+    }
 
     void put(Byte value) {
         if (position() == _expected)

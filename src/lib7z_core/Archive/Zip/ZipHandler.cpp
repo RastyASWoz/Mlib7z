@@ -12,6 +12,7 @@
 #include "C/CpuArch.h"
 
 #include "../HandlerUtil.h"
+#include "../ParallelExtract.h"
 #include "../CryptoInit.h"
 #include "7zCrc.h"
 #include "Aes.h"
@@ -167,6 +168,81 @@ static bool wzAesDecrypt(const Byte* pwd, SizeT pwdLen, const Byte* salt, unsign
     return true;
 }
 
+// Authenticate and decrypt in bounded chunks; never retain an entire AES entry.
+class WzAesReader : public io::SequentialReader {
+    io::SequentialReader& _input;
+    UInt64 _remaining = 0;
+    CSha1 _inner{}, _outer{};
+    UInt32 _aesStorage[AES_NUM_IVMRK_WORDS + 8]{};
+    Byte _keyStream[65536 + 15];
+    SizeT _keyPosition = 0, _keySize = 0;
+    UInt32* aes() { return reinterpret_cast<UInt32*>((reinterpret_cast<uintptr_t>(_aesStorage) + 15) & ~uintptr_t{15}); }
+    Byte* keyStream() { return reinterpret_cast<Byte*>((reinterpret_cast<uintptr_t>(_keyStream) + 15) & ~uintptr_t{15}); }
+  public:
+    explicit WzAesReader(io::SequentialReader& input) : _input(input) {}
+    auto initialize(const std::string& password, unsigned strength, UInt64 packedSize) -> VoidResult {
+        prepareArchiveCrypto();
+        const unsigned keySize = 8 + strength * 8, saltSize = keySize / 2;
+        if (packedSize < saltSize + kWzAesPwdVerifSize + kWzAesMacSize) return ErrorCode::DataError;
+        Byte header[18], derived[66];
+        Z7_TRY(_input.readExact(header, saltSize + kWzAesPwdVerifSize));
+        wzAesPbkdf2(reinterpret_cast<const Byte*>(password.data()), password.size(), header, saltSize,
+                    derived, 2 * keySize + kWzAesPwdVerifSize);
+        if (std::memcmp(header + saltSize, derived + 2 * keySize, kWzAesPwdVerifSize))
+            return ErrorCode::WrongPassword;
+        Aes_SetKey_Enc(aes() + 4, derived, keySize);
+        Byte innerPad[64], outerPad[64];
+        for (unsigned i = 0; i < 64; ++i) {
+            const Byte value = i < keySize ? derived[keySize + i] : 0;
+            innerPad[i] = value ^ 0x36;
+            outerPad[i] = value ^ 0x5C;
+        }
+        Sha1_Init(&_inner);
+        Sha1_Update(&_inner, innerPad, sizeof(innerPad));
+        Sha1_Init(&_outer);
+        Sha1_Update(&_outer, outerPad, sizeof(outerPad));
+        _remaining = packedSize - saltSize - kWzAesPwdVerifSize - kWzAesMacSize;
+        return {};
+    }
+    UInt64 remaining() const { return _remaining; }
+    auto read(Byte* bytes, SizeT size) -> Result<SizeT> override {
+        const SizeT count = (SizeT)std::min<UInt64>(size, _remaining);
+        if (!count) return SizeT{0};
+        auto result = _input.read(bytes, count);
+        if (!result) return result.error();
+        if (!result.value()) return ErrorCode::UnexpectedEnd;
+        Sha1_Update(&_inner, bytes, result.value());
+        for (SizeT done = 0; done < result.value();) {
+            if (_keyPosition == _keySize) {
+                _keyPosition = 0;
+                _keySize = std::min<SizeT>(65536, (result.value() - done + 15) & ~SizeT{15});
+                std::memset(keyStream(), 0, _keySize);
+                g_AesCtr_Code(aes(), keyStream(), _keySize / 16);
+            }
+            const SizeT chunk = std::min(result.value() - done, _keySize - _keyPosition);
+            for (SizeT i = 0; i < chunk; ++i) bytes[done + i] ^= keyStream()[_keyPosition + i];
+            _keyPosition += chunk;
+            done += chunk;
+        }
+        _remaining -= result.value();
+        return result;
+    }
+    auto verify(codec::IProgress* progress) -> VoidResult {
+        Byte buffer[65536];
+        while (_remaining) {
+            if (progress && !progress->onProgress(nullptr, nullptr)) return ErrorCode::ProgressAbort;
+            auto result = read(buffer, sizeof(buffer));
+            if (!result) return result.error();
+        }
+        Byte digest[20], mac[kWzAesMacSize];
+        Sha1_Final(&_inner, digest);
+        Sha1_Update(&_outer, digest, sizeof(digest));
+        Sha1_Final(&_outer, digest);
+        Z7_TRY(_input.readExact(mac, sizeof(mac)));
+        return std::memcmp(digest, mac, sizeof(mac)) ? VoidResult{ErrorCode::WrongPassword} : VoidResult{};
+    }
+};
+
 struct ZipEntry {
     std::string name;
     std::string rawName;
@@ -185,6 +261,7 @@ class ZipReader : public ArchiveReader {
     UInt64 _fileSize;
     std::string _password;
     UInt32 _threads = 0;
+    std::mutex _readMutex;
 
   public:
     auto setProperties(const std::string* names, const PropertyValue* values, UInt32 numProps) -> VoidResult override {
@@ -272,6 +349,36 @@ class ZipReader : public ArchiveReader {
             UInt32 idx = all ? i : indices[i];
             if (idx >= _entries.size())
                 return ErrorCode::InvalidArg;
+
+            // Large Store/Deflate entries use bounded streaming, including
+            // traditional encryption. Other methods retain their existing path.
+            auto* concurrent = IArchiveConcurrentExtractCallback::find(cb);
+            auto streamingCandidate = [&](UInt32 index) {
+                if (index >= _entries.size()) return false;
+                const auto& entry = _entries[index];
+                return !entry.isDir && entry.packedSize &&
+                       (entry.method == 0 || entry.method == 8 || entry.method == 9 || entry.method == 99);
+            };
+            if (threads > 1 && (testMode || concurrent) && streamingCandidate(idx) &&
+                (_entries[idx].packedSize > kMaxParallelItemBytes || _entries[idx].unpackSize > kMaxParallelItemBytes)) {
+                std::vector<UInt32> batch;
+                for (UInt32 scan = i; scan < num && batch.size() < std::min(threads, 8u); ++scan) {
+                    UInt32 next = all ? scan : indices[scan];
+                    if (!streamingCandidate(next)) break;
+                    batch.push_back(next);
+                }
+                if (batch.size() > 1 && (testMode || concurrent->supportsConcurrentExtract(batch.data(), (UInt32)batch.size()))) {
+                    prepareArchiveCrypto();
+                    Z7_TRY(extractParallelBatch(batch, testMode, cb,
+                        [&](UInt32 index, io::SequentialWriter* output, codec::IProgress* progress) {
+                            auto input = independentExtractReader(*_stream);
+                            LockedExtractReader fallback(*_stream, _readMutex);
+                            return extractSingleEntry(index, testMode, nullptr, input ? input.get() : &fallback, output, progress);
+                        }));
+                    i += (UInt32)batch.size();
+                    continue;
+                }
+            }
 
             // Parallel multi-file batch decode when >= 2 bounded entries follow consecutively.
             if (threads > 1 && i + 1 < num && isParallelCandidate(idx)) {
@@ -473,11 +580,15 @@ class ZipReader : public ArchiveReader {
         return {};
     }
 
-    auto extractSingleEntry(UInt32 idx, Int32 testMode, IArchiveExtractCallback* cb) -> VoidResult {
+    auto extractSingleEntry(UInt32 idx, Int32 testMode, IArchiveExtractCallback* cb,
+                            io::RandomAccessReader* source = nullptr, io::SequentialWriter* destination = nullptr,
+                            codec::IProgress* parallelProgress = nullptr) -> VoidResult {
         auto& e = _entries[idx];
+        auto& stream = source ? *source : *_stream;
+        codec::IProgress* progress = parallelProgress ? parallelProgress : cb;
 
         std::unique_ptr<io::SequentialWriter> out;
-        if (testMode == 0)
+        if (testMode == 0 && !source)
             Z7_TRY(cb->getStream(idx, &out, 0));
         if (e.isDir) {
             if (cb)
@@ -485,10 +596,10 @@ class ZipReader : public ArchiveReader {
             return {};
         }
 
-        IntegrityWriter checked(out.get());
+        IntegrityWriter checked(source ? destination : out.get());
         if (e.packedSize > 0) {
             Byte lfh[30];
-            auto r = _stream->readAt(e.localOffset, lfh, 30);
+            auto r = stream.readAt(e.localOffset, lfh, 30);
             if (!r || r.value() < 30)
                 return ErrorCode::DataError;
             if (GetUi32(lfh) != kLocalSig)
@@ -506,7 +617,7 @@ class ZipReader : public ArchiveReader {
             if (e.method == 99) {
                 std::vector<Byte> extra(extraLen);
                 if (extraLen > 0) {
-                    auto er2 = _stream->readAt(e.localOffset + 30 + nameLen, extra.data(), extraLen);
+                    auto er2 = stream.readAt(e.localOffset + 30 + nameLen, extra.data(), extraLen);
                     if (!er2 || er2.value() < extraLen)
                         return ErrorCode::DataError;
                 }
@@ -526,36 +637,23 @@ class ZipReader : public ArchiveReader {
                 }
                 if (aesStrength < 1 || aesStrength > 3)
                     return ErrorCode::DataError;
-                unsigned keySize = 8 + aesStrength * 8;
-
-                std::vector<Byte> wzData((SizeT)e.packedSize);
-                auto er3 = _stream->readAt(dataStart, wzData.data(), (SizeT)e.packedSize);
-                if (!er3 || er3.value() < e.packedSize)
-                    return ErrorCode::DataError;
-                if (e.packedSize < keySize / 2 + 2 + kWzAesMacSize)
-                    return ErrorCode::DataError;
-                const Byte* fileMac = wzData.data() + e.packedSize - kWzAesMacSize;
-
-                if (!wzAesDecrypt((const Byte*)_password.data(), _password.size(), wzData.data(), keySize,
-                                  wzData.data(), (SizeT)e.packedSize, fileMac))
-                    return ErrorCode::WrongPassword;
-
-                unsigned saltSize = keySize / 2;
-                SizeT compOffset = saltSize + kWzAesPwdVerifSize;
-                SizeT compSize = (SizeT)e.packedSize - compOffset - kWzAesMacSize;
+                io::SubReader segment(stream, dataStart, e.packedSize);
+                WzAesReader decrypted(segment);
+                Z7_TRY(decrypted.initialize(_password, aesStrength, e.packedSize));
+                const UInt64 compSize = decrypted.remaining();
 
                 if (actualMethod == 0) {
-                    Z7_TRY(checked.writeExact(wzData.data() + compOffset, compSize));
+                    Z7_TRY(copyData(decrypted, compSize, checked, progress));
                 } else if (actualMethod == 8 || actualMethod == 9) {
                     UInt32 decId = (actualMethod == 8) ? 0x40108 : 0x40109;
                     auto decoder = core::CodecRegistry::instance().createDecoder(decId);
                     if (!decoder)
                         return ErrorCode::NotImplemented;
-                    lib7z::io::MemoryReader mr(wzData.data() + compOffset, compSize);
-                    Z7_TRY(decoder->code(mr, checked, compSize, e.unpackSize, cb));
+                    Z7_TRY(decoder->code(decrypted, checked, compSize, e.unpackSize, progress));
                 } else {
                     return ErrorCode::NotImplemented;
                 }
+                Z7_TRY(decrypted.verify(progress));
                 if (checked.size() != e.unpackSize || (e.crc32 && checked.crc() != e.crc32))
                     return ErrorCode::CRCError;
                 if (cb)
@@ -563,7 +661,7 @@ class ZipReader : public ArchiveReader {
                 return {};
             }
 
-            io::SubReader segment(*_stream, dataStart, e.packedSize);
+            io::SubReader segment(stream, dataStart, e.packedSize);
             io::SequentialReader* input = &segment;
             UInt64 compressedSize = e.packedSize;
             std::optional<ZipCryptoReader> crypto;
@@ -581,7 +679,7 @@ class ZipReader : public ArchiveReader {
             }
 
             if (e.method == 0) {
-                Z7_TRY(copyData(*input, compressedSize, checked));
+                Z7_TRY(copyData(*input, compressedSize, checked, progress));
             } else if (e.method == 1 || e.method == 6 || e.method == 8 || e.method == 9 || e.method == 12 ||
                        e.method == 14) {
                 UInt32 decoderId = (e.method == 1)    ? 0x40102 // Shrink
@@ -593,7 +691,7 @@ class ZipReader : public ArchiveReader {
                 auto decoder = core::CodecRegistry::instance().createDecoder(decoderId);
                 if (!decoder)
                     return ErrorCode::NotImplemented;
-                Z7_TRY(decompressSegment(*decoder, e.method, *input, compressedSize, e.unpackSize, checked, cb));
+                Z7_TRY(decompressSegment(*decoder, e.method, *input, compressedSize, e.unpackSize, checked, progress));
             } else {
                 return ErrorCode::NotImplemented;
             }
@@ -692,7 +790,8 @@ class ZipReader : public ArchiveReader {
         return _entries.size() == totalEntries && cdOffset == centralEnd;
     }
 
-    static auto copyData(io::SequentialReader& input, UInt64 size, io::SequentialWriter& out) -> VoidResult {
+    static auto copyData(io::SequentialReader& input, UInt64 size, io::SequentialWriter& out,
+                         codec::IProgress* progress = nullptr) -> VoidResult {
         Byte buf[65536];
         UInt64 remaining = size;
         while (remaining > 0) {
@@ -700,6 +799,8 @@ class ZipReader : public ArchiveReader {
             Z7_TRY(input.readExact(buf, chunk));
             Z7_TRY(out.writeExact(buf, chunk));
             remaining -= chunk;
+            UInt64 done = size - remaining;
+            if (progress && !progress->onProgress(&done, &done)) return ErrorCode::ProgressAbort;
         }
         return {};
     }

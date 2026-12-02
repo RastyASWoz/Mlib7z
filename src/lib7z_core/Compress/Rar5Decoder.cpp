@@ -5,6 +5,7 @@
 
 #include "Rar5Filters.h"
 #include "RarWindow.h"
+#include "Rar5Memory.h"
 
 #include <algorithm>
 #include <array>
@@ -110,7 +111,7 @@ class Rar5Decoder : public ICoder {
         }
         constexpr UInt32 kMaxFilterSize = 1u << 22;
         SizeT distanceLimit = SizeT(1) << _bits;
-        _dictionary.prepare(std::max<SizeT>(distanceLimit, 2 * kMaxFilterSize), _keep);
+        _dictionary.prepare(rar::rar5DictionaryCapacity(distanceLimit, *expected, _keep), _keep);
         rar::WindowWriter window(_dictionary, output, progress, applyFilter, *expected, distanceLimit);
         auto match = [&](UInt64 distance, UInt32 count) {
             window.copy(distance, count);
@@ -144,11 +145,28 @@ class Rar5Decoder : public ICoder {
                     tables(bits);
                 else if (!_ready && blockBits)
                     throw rar::Invalid{};
-                while (bits.position() < bits.limit()) {
-                    UInt32 symbol = _main.decode(bits);
-                    if (symbol < 256)
-                        window.put((Byte)symbol);
-                    else if (symbol == 256) {
+                UInt32 symbol = 0;
+                bool pending = false;
+                while (pending || bits.position() < bits.limit()) {
+                    if (!pending)
+                        symbol = _main.decode(bits);
+                    pending = false;
+                    if (symbol < 256) {
+                        SizeT available;
+                        Byte* destination = window.literalData(available);
+                        SizeT count = 0;
+                        for (;;) {
+                            destination[count++] = (Byte)symbol;
+                            if (count == available || bits.position() == bits.limit())
+                                break;
+                            symbol = _main.decode(bits);
+                            if (symbol >= 256) {
+                                pending = true;
+                                break;
+                            }
+                        }
+                        window.commitLiterals(count);
+                    } else if (symbol == 256) {
                         UInt32 offset = integer(bits), sizeValue = integer(bits);
                         unsigned type = bits.read(3), channels = 0;
                         if (type == 0)

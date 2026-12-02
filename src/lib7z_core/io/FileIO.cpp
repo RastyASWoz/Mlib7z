@@ -112,6 +112,7 @@ struct FileReader::Impl {
     HANDLE handle;
 #else
     int fd;
+    std::string path;
 #endif
 
     Impl()
@@ -148,6 +149,23 @@ FileReader::~FileReader() = default;
 FileReader::FileReader(FileReader&&) noexcept = default;
 FileReader& FileReader::operator=(FileReader&&) noexcept = default;
 
+auto FileReader::clone() const -> std::unique_ptr<FileReader> {
+    if (!_impl || !_impl->isOpen()) return nullptr;
+    auto copy = std::make_unique<FileReader>();
+#ifdef _WIN32
+    copy->_impl->handle = ReOpenFile(_impl->handle, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_FLAG_SEQUENTIAL_SCAN);
+    if (!copy->isOpen()) return nullptr;
+#else
+    // Reopen and verify identity; dup() would share the kernel file position.
+    if (!copy->open(_impl->path.c_str())) return nullptr;
+    struct stat original, reopened;
+    if (fstat(_impl->fd, &original) || fstat(copy->_impl->fd, &reopened) ||
+        original.st_dev != reopened.st_dev || original.st_ino != reopened.st_ino) return nullptr;
+#endif
+    return copy;
+}
+
 auto FileReader::open(const char* path) -> VoidResult {
     if (_impl->isOpen()) {
         _impl->~Impl();
@@ -173,6 +191,7 @@ auto FileReader::open(const char* path) -> VoidResult {
         return ErrorCode::Fail;
     }
 #else
+    _impl->path = path;
     _impl->fd = ::open(path, O_RDONLY | O_BINARY);
     if (_impl->fd == -1) {
         if (errno == ENOENT)

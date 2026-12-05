@@ -2,6 +2,7 @@
 #include "lib7z/core/ArchiveRegistry.h"
 #include "lib7z/io/MemoryStream.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <future>

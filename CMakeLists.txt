@@ -266,6 +266,8 @@ if(BUILD_LIB7Z_FFI)
     # registration constructors fire in the FFI shared library.
     if(MSVC)
         target_link_options(lib7z_ffi PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:lib7z_core>")
+    elseif(APPLE)
+        target_link_options(lib7z_ffi PRIVATE "LINKER:-force_load,$<TARGET_FILE:lib7z_core>")
     else()
         target_link_options(lib7z_ffi PRIVATE "LINKER:--whole-archive" "$<TARGET_FILE:lib7z_core>" "LINKER:--no-whole-archive")
     endif()

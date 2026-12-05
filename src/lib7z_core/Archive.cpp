@@ -236,17 +236,43 @@ auto safeRelativePath(std::string name) -> Result<std::filesystem::path> {
     return path.lexically_normal();
 }
 
-// Existing links must not redirect an otherwise safe archive path outside its destination.
-auto checkOutputLinks(std::filesystem::path path) -> VoidResult {
+auto samePath(const std::filesystem::path& left, const std::filesystem::path& right) -> bool {
+#ifdef _WIN32
+    return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+#else
+    return left == right;
+#endif
+}
+
+auto trimTrailingSeparator(std::filesystem::path path) -> std::filesystem::path {
+    path = path.lexically_normal();
+    if (!path.has_filename() && path.has_parent_path() && !samePath(path, path.root_path()))
+        path = path.parent_path();
+    return path;
+}
+
+// Existing links inside the destination root must not redirect an otherwise safe
+// archive path outside its destination. Ancestors of the caller-chosen root
+// (such as macOS /var -> private/var or /tmp -> private/tmp) are outside the
+// archive boundary and must not be rejected.
+auto checkOutputLinks(std::filesystem::path path, const std::filesystem::path& root) -> VoidResult {
 #ifdef _WIN32
     // Do not walk the Win32 device namespace (\\?\) as a filesystem ancestor.
-    const auto value = path.native();
-    if (value.compare(0, 8, L"\\\\?\\UNC\\") == 0)
-        path = std::filesystem::path(L"\\\\" + value.substr(8));
-    else if (value.compare(0, 4, L"\\\\?\\") == 0)
-        path = std::filesystem::path(value.substr(4));
+    auto stripDevicePrefix = [](std::filesystem::path value) {
+        const auto raw = value.native();
+        if (raw.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+            return std::filesystem::path(L"\\\\" + raw.substr(8));
+        if (raw.compare(0, 4, L"\\\\?\\") == 0)
+            return std::filesystem::path(raw.substr(4));
+        return value;
+    };
+    path = stripDevicePrefix(std::move(path));
+    const auto boundary = trimTrailingSeparator(stripDevicePrefix(root));
+#else
+    const auto boundary = trimTrailingSeparator(root);
 #endif
-    while (!path.empty()) {
+    path = trimTrailingSeparator(std::move(path));
+    while (!path.empty() && !samePath(path, boundary)) {
         std::error_code error;
         const auto status = std::filesystem::symlink_status(nativePath(path), error);
         if (error && error != std::errc::no_such_file_or_directory)
@@ -756,10 +782,10 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
             const auto resolved = (symbolic ? path.parent_path() / target : _root / target);
             if (!withinRoot(resolved))
                 return ErrorCode::InvalidArg;
-            Z7_TRY(checkOutputLinks(resolved));
+            Z7_TRY(checkOutputLinks(resolved, _root));
         }
         if (!stream.empty()) {
-            Z7_TRY(checkOutputLinks(path));
+            Z7_TRY(checkOutputLinks(path, _root));
             path += std::filesystem::u8path(":" + stream);
         }
         std::error_code error;
@@ -784,7 +810,7 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
                         break;
                 }
                 if (_options.overwritePolicy == OverwritePolicy::RenameExisting) {
-                    Z7_TRY(checkOutputLinks(original));
+                    Z7_TRY(checkOutputLinks(original, _root));
                     std::filesystem::rename(nativePath(original), nativePath(path), error);
                     if (error)
                         return ErrorCode::WriteError;
@@ -799,7 +825,7 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
             if (error && error != std::errc::no_such_file_or_directory) return ErrorCode::WriteError;
             error.clear();
         } else {
-            Z7_TRY(checkOutputLinks(path));
+            Z7_TRY(checkOutputLinks(path, _root));
             if (!directory.empty()) std::filesystem::create_directories(nativePath(directory), error);
             if (error) return ErrorCode::WriteError;
             if (!link) _verifiedDirs.insert(directory);
@@ -846,7 +872,7 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
                 continue;
             }
             current /= part;
-            Z7_TRY(checkOutputLinks(current));
+            Z7_TRY(checkOutputLinks(current, _root));
             const auto queued = std::find_if(_symLinks.rbegin(), _symLinks.rend(), [&](const auto& item) {
                 return samePath(item.metadata.path.lexically_normal(), current);
             });
@@ -861,7 +887,7 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
     }
 
     auto restoreLink(const LinkItem& link) -> VoidResult {
-        Z7_TRY(checkOutputLinks(link.metadata.path));
+        Z7_TRY(checkOutputLinks(link.metadata.path, _root));
         if (!link.metadata.symbolic && samePath(link.metadata.path.lexically_normal(), link.target))
             return ErrorCode::InvalidArg;
         std::error_code error;
@@ -886,7 +912,7 @@ class DiskExtractCallback : public CountingExtractCallback, public lib7z::archiv
             }
 #endif
         } else {
-            Z7_TRY(checkOutputLinks(link.target));
+            Z7_TRY(checkOutputLinks(link.target, _root));
             std::filesystem::create_hard_link(nativePath(link.target), nativePath(link.metadata.path), error);
         }
         if (error)
@@ -1226,7 +1252,6 @@ class ArchiveImpl : public Archive {
         }
         if (destDir.empty())
             return ErrorCode::InvalidArg;
-        Z7_TRY(checkOutputLinks(destDir));
         std::error_code error;
         std::filesystem::create_directories(nativePath(destDir), error);
         if (error)

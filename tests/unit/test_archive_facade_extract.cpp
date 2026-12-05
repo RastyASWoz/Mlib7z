@@ -5,7 +5,9 @@
 #include "lib7z/io/ConcatenatedStream.h"
 #include "lib7z/io/SubStream.h"
 #include "../../src/lib7z_core/Archive/ParallelExtract.h"
+#ifdef MLIB7Z_ENABLE_UNRAR
 #include "../../src/lib7z_core/Compress/Rar5Memory.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -79,7 +81,7 @@ static void testExtraction(const fs::path& archivePath, const fs::path& root) {
         } else {
             if (fileIndex == items.size())
                 fileIndex = i;
-            const auto expected = readFile(fs::path("tests/corpus/input/WIFI") / path.filename());
+            const auto expected = readFile(fs::path("tests/corpus/input/sample") / path.filename());
             CHECK(!expected.empty());
             CHECK(expected.size() == item.size);
             std::vector<uint8_t> memory{0xFF};
@@ -132,7 +134,7 @@ static void testExtraction(const fs::path& archivePath, const fs::path& root) {
 
     const auto relative = fs::u8path(items[fileIndex].name);
     const auto original = disk / relative;
-    const auto expected = readFile(fs::path("tests/corpus/input/WIFI") / relative.filename());
+    const auto expected = readFile(fs::path("tests/corpus/input/sample") / relative.filename());
     const std::vector<uint8_t> sentinel{'k', 'e', 'e', 'p'};
     {
         std::ofstream file(original, std::ios::binary | std::ios::trunc);
@@ -175,7 +177,7 @@ static void testExtraction(const fs::path& archivePath, const fs::path& root) {
     for (const auto& item : items) {
         if (!item.isDir) {
             const auto path = fs::u8path(item.name);
-            CHECK(readFile(flat / path.filename()) == readFile(fs::path("tests/corpus/input/WIFI") / path.filename()));
+            CHECK(readFile(flat / path.filename()) == readFile(fs::path("tests/corpus/input/sample") / path.filename()));
         }
     }
     for (const auto& entry : fs::directory_iterator(flat))
@@ -190,7 +192,7 @@ static void testExtraction(const fs::path& archivePath, const fs::path& root) {
 
 static void testUnsafePath(const fs::path& root) {
     auto bytes = readFile("tests/corpus/archives/test_zip.zip");
-    const std::string original = "input/WIFI/mtkwecx.cat";
+    const std::string original = "input/sample/config.ini";
     size_t replacements = 0;
     // Change both ZIP filename fields, keeping their encoded lengths and payload intact.
     for (auto it = bytes.begin();;) {
@@ -246,6 +248,7 @@ static void testSplitArchive(const fs::path& root) {
     }
 }
 
+#ifdef MLIB7Z_ENABLE_UNRAR
 static void testConcurrentRar(const fs::path& root) {
     for (const char* fixture : {"rar5-m5.rar", "rar5-blake2sp.rar", "rar5-blake-encrypted.rar"}) {
         const auto path = fs::path("tests/fixtures/rar") / fixture;
@@ -275,6 +278,8 @@ static void testConcurrentRar(const fs::path& root) {
         CHECK(processed == expected);
     }
 }
+
+#endif
 
 static void testLargeStreamingZip(const fs::path& root) {
     const auto input = root / "large-input";
@@ -381,11 +386,14 @@ static void testIndependentInputs(const fs::path& root) {
     CHECK(!io::cloneReader(*transient));
     io::registerReaderClone(*transient);
     CHECK(io::cloneReader(*transient));
+#ifdef MLIB7Z_ENABLE_UNRAR
     using codec::rar::rar5DictionaryCapacity;
     CHECK(rar5DictionaryCapacity(32u << 20, 5u << 20, false) == (8u << 20));
     CHECK(rar5DictionaryCapacity(32u << 20, 9u << 20, false) == (16u << 20));
     CHECK(rar5DictionaryCapacity(32u << 20, 5u << 20, true) == (32u << 20));
     CHECK(rar5DictionaryCapacity(1u << 20, 0, false) == (8u << 20));
+#endif
+
 }
 
 int main() {
@@ -396,7 +404,9 @@ int main() {
         testExtraction("tests/corpus/archives/test_7z.7z", temporary.path / "7z");
         testUnsafePath(temporary.path);
         testSplitArchive(temporary.path);
+#ifdef MLIB7Z_ENABLE_UNRAR
         testConcurrentRar(temporary.path);
+#endif
         testLargeStreamingZip(temporary.path);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL: %s\n", error.what());

@@ -1,5 +1,0 @@
-F	hello.txt	block16k.apfs.0.raw.xz
-F	empty	block16k.apfs.1.raw.xz
-D	folder	-
-F	folder/中文-🚀.bin	block16k.apfs.3.raw.xz
-A	folder/中文-🚀.bin:myxattr	block16k.apfs.4.raw.xz

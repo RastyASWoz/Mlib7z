@@ -1,6 +1,0 @@
-F	hello.txt	sparse.apfs.0.raw.xz
-F	empty	sparse.apfs.1.raw.xz
-F	holes.bin	sparse.apfs.2.raw.xz
-D	folder	-
-F	folder/中文-🚀.bin	sparse.apfs.4.raw.xz
-A	folder/中文-🚀.bin:myxattr	sparse.apfs.5.raw.xz

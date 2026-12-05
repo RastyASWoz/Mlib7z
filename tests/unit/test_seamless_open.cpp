@@ -104,6 +104,7 @@ static void zipSplit(const fs::path& root, bool zip64) {
     missing = archive::SmartVolumeResolver::resolve(folder / "sample.z01");
     REQUIRE(missing.status == ErrorCode::VolumeMissing && missing.missingVolumeName == "sample.zip");
 }
+#ifdef MLIB7Z_ENABLE_UNRAR
 static void record(Bytes& bytes, const Bytes& body) {
     REQUIRE(body.size() < 128);
     Bytes header{static_cast<Byte>(body.size())};
@@ -136,6 +137,8 @@ static void rarVolumes(const fs::path& root) {
     fs::remove(folder / "duplicate.bin"); fs::remove(folder / "b.zip");
     REQUIRE(archive::SmartVolumeResolver::resolve(folder / "a.zip").status == ErrorCode::VolumeMissing);
 }
+#endif
+
 static void candidates(const fs::path& root) {
     save(root / "payload", {'a', 'b', 'c'});
     mlib7z::CreateOptions options; options.format = "7z";
@@ -160,7 +163,14 @@ int main() {
     const auto root = fs::temp_directory_path() / ("mlib7z-seamless-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directory(root);
     int result = 0;
-    try { zipSplit(root, false); zipSplit(root, true); rarVolumes(root); candidates(root); }
+    try {
+        zipSplit(root, false);
+        zipSplit(root, true);
+#ifdef MLIB7Z_ENABLE_UNRAR
+        rarVolumes(root);
+#endif
+        candidates(root);
+    }
     catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); result = 1; }
     std::error_code ignored; fs::remove_all(root, ignored);
     return result;

@@ -1,7 +1,7 @@
 #ifndef LIB7Z_RAR5_FILTERS_H
 #define LIB7Z_RAR5_FILTERS_H
 
-#include "lib7z/Types.h"
+#include "lib7z/types.h"
 
 namespace lib7z::codec {
 

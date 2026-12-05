@@ -53,10 +53,8 @@ class Bcj2Encoder : public ICoder {
 
         while (enc.state != BCJ2_ENC_STATE_FINISHED) {
             Byte* saveBufs[4];
-            Byte* saveLims[4];
             for (int s = 0; s < 4; s++) {
                 saveBufs[s] = enc.bufs[s];
-                saveLims[s] = (Byte*)(enc.bufs[s] ? (enc.lims[s] - enc.bufs[s] + outBufs[s].data()) : nullptr);
                 enc.bufs[s] = outBufs[s].data() + (enc.bufs[s] ? (enc.bufs[s] - saveBufs[s]) : 0);
                 enc.lims[s] = outBufs[s].data() + outBufs[s].size();
             }

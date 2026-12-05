@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@MLIB7Z_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: Mlib7z
+Description: Mlib7z compression library C ABI
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llib7z_ffi
+Cflags: -I${includedir}

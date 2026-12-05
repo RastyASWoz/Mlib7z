@@ -456,6 +456,7 @@ static void test_lzma2_size_and_reuse() {
     std::printf("  test_lzma2_size_and_reuse PASSED\n");
 }
 
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
 static void test_zstd_streaming() {
     // Two raw blocks span multiple input buffers. No external encoder is needed.
     std::vector<Byte> expected(200000);
@@ -509,6 +510,8 @@ static void test_zstd_streaming() {
     CHECK(decoder->code(truncated, incomplete, frame.size(), {}, nullptr).error() == ErrorCode::UnexpectedEnd);
     std::printf("  test_zstd_streaming PASSED\n");
 }
+
+#endif
 
 static void test_bzip2_mt_roundtrip() {
     auto& registry = core::CodecRegistry::instance();
@@ -680,7 +683,9 @@ int main() {
     test_deflate_block_selection();
     test_deflate_parallel();
     test_lzma2_size_and_reuse();
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
     test_zstd_streaming();
+#endif
     test_bzip2_mt_roundtrip();
     std::printf("\n=== Results: %d failures ===\n", g_failures);
     return g_failures > 0 ? 1 : 0;

@@ -1,7 +1,0 @@
-F	hello.txt	links-clones.apfs.0.raw.xz
-F	empty	links-clones.apfs.1.raw.xz
-F	clone.txt	links-clones.apfs.2.raw.xz
-F	hard.txt	links-clones.apfs.3.raw.xz
-D	folder	-
-F	folder/中文-🚀.bin	links-clones.apfs.5.raw.xz
-A	folder/中文-🚀.bin:myxattr	links-clones.apfs.6.raw.xz

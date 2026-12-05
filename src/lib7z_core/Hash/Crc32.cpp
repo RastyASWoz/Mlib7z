@@ -5,13 +5,13 @@
 #include "lib7z/core/CodecRegistry.h"
 
 #include "7zCrc.h"
+#include <cstring>
 
 namespace lib7z::codec {
 namespace {
 
 class Crc32Hasher : public IHasher {
     UInt32 _crc;
-    bool _tableReady;
 
     static void ensureTable() {
         static bool done = (CrcGenerateTable(), true);
@@ -19,7 +19,7 @@ class Crc32Hasher : public IHasher {
     }
 
   public:
-    Crc32Hasher() : _crc(CRC_INIT_VAL), _tableReady(false) { ensureTable(); }
+    Crc32Hasher() : _crc(CRC_INIT_VAL) { ensureTable(); }
 
     auto init() -> void override { _crc = CRC_INIT_VAL; }
 

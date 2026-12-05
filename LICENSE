@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Mlib7z Contributors
+Copyright (c) 2026 Mlib7z contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20,11 +20,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
+Build license profiles
+----------------------
 
-### Third-Party Software Notices
+The MIT license above covers Mlib7z-authored code. Third-party code retains
+its own copyright and license; enabling an option does not relicense it.
 
-This project incorporates the 7-Zip algorithm implementation originally developed by Igor Pavlov:
-- Core 7-Zip algorithm backend code (`third_party/7z-algo/`) is licensed under the GNU LGPL v2.1 (or later).
-- Certain decompression algorithms (such as unRAR) contain specific licensing restrictions set forth by Igor Pavlov and Eugene Roshal.
-- Users and distributors of compiled binaries must comply with the GNU LGPL v2.1 terms for the linked algorithm library components.
+* Both options OFF (default): MIT core for 7z, ZIP, TAR, GZip, BZip2 and XZ,
+  including core split-volume support; third-party algorithms are Public Domain
+  and BSD licensed.
+* MLIB7Z_ENABLE_EXTENDED_FORMATS=ON: the combined build includes optional
+  LGPL-2.1-or-later extended archive formats and legacy codecs.
+* MLIB7Z_ENABLE_UNRAR=ON (independent of extended formats): the combined build
+  includes LGPL-2.1-or-later RAR decoding code with additional unRAR restrictions.
+  This code must not be used to develop a RAR (WinRAR) compatible archiver.
+
+See THIRD_PARTY_LICENSES.md for component paths, attribution, complete license
+texts and distribution requirements. The source tree contains optional code
+and these notices apply when distributing those sources even if they are not
+compiled into a particular binary.

@@ -16,7 +16,6 @@ namespace {
 static constexpr unsigned kAesBlockSize = 16;
 static constexpr unsigned kSaltSizeMax = 16;
 static constexpr unsigned kPwdVerifSize = 2;
-static constexpr unsigned kMacSize = 10;
 static constexpr unsigned kNumKeyGenIterations = 1000;
 
 // HMAC-SHA1 helper
@@ -95,17 +94,15 @@ class WzAesFilter : public IFilter, public ISetPassword {
     Byte _hmacCtx_key[64];
     Byte _hmacCtx_data[20]; // accumulated HMAC data
 
-    bool _decode;
     bool _inited;
     bool _passwordChecked;
 
   public:
-    explicit WzAesFilter(bool decode)
+    explicit WzAesFilter(bool)
         : _aes(nullptr),
           _keySize(16),
           _pos(kAesBlockSize),
           _hmacCalc(0),
-          _decode(decode),
           _inited(false),
           _passwordChecked(false) {
         _alignedBuf.resize(AES_NUM_IVMRK_WORDS * sizeof(UInt32) + 16);

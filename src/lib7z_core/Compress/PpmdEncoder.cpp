@@ -46,12 +46,11 @@ namespace lib7z::codec {
 
 class PpmdEncoder : public ICoder {
     CPpmd7 _ppmd;
-    bool _initialized;
     Byte _order;
     UInt32 _memSize;
 
   public:
-    PpmdEncoder() : _initialized(false), _order(8), _memSize(UInt32(1) << 24) { Ppmd7_Construct(&_ppmd); }
+    PpmdEncoder() : _order(8), _memSize(UInt32(1) << 24) { Ppmd7_Construct(&_ppmd); }
 
     ~PpmdEncoder() override { Ppmd7_Free(&_ppmd, &g_BigAlloc); }
 

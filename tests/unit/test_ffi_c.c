@@ -53,6 +53,14 @@ int main(int argc, char** argv) {
     uint32_t selected = 1;
     unsigned abort_calls = 0;
     CHECK(argc == 2);
+    CHECK(mlib7z_version() != NULL);
+    CHECK(strcmp(mlib7z_version(), MLIB7Z_VERSION_STRING) == 0);
+    {
+        char version[32];
+        CHECK(snprintf(version, sizeof(version), "%d.%d.%d", MLIB7Z_VERSION_MAJOR,
+                       MLIB7Z_VERSION_MINOR, MLIB7Z_VERSION_PATCH) > 0);
+        CHECK(strcmp(version, MLIB7Z_VERSION_STRING) == 0);
+    }
     CHECK(lib7z_init() == LIB7Z_OK);
     CHECK(lib7z_writer_create(&writer, argv[1], "tar") == LIB7Z_OK);
     CHECK(writer != NULL);

@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     if (argc != 3) return 2;
     const auto fixtures = fs::u8path(argv[1]);
     Temporary temp(fs::u8path(argv[2]));
+#ifdef MLIB7Z_ENABLE_UNRAR
     const auto rar5 = fixtures / "rar-advanced/rar5-solid";
     const auto rar4 = fixtures / "rar-advanced/rar4-old-names";
     const auto result = SmartVolumeResolver::resolve(rar5 / "archive.part2.rar");
@@ -140,6 +141,8 @@ int main(int argc, char** argv) {
     fs::copy_file(rar4 / "archive.rar", trailing4 / "archive.rar");
     fs::copy_file(rar4 / "archive.r00", trailing4 / "archive.r00");
     verifyMissing(trailing4 / "archive.rar", 3);
+
+#endif
 
     const auto single = fixtures / "header-encryption/headers.7z";
     const auto singleResult = SmartVolumeResolver::resolve(single);

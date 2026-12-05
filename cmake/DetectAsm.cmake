@@ -44,7 +44,7 @@ function(detect_asm)
         find_program(LZMA_DEC_ML64 NAMES ml64 ml64.exe HINTS "${_msvc_bin_dir}")
         set(fallback_reason "ml64.exe unavailable")
         if(LZMA_DEC_ML64)
-            set(asm_dir "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
+            set(asm_dir "${PROJECT_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
             set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/LzmaDecOpt-check")
             set(probe_obj "${probe_dir}/LzmaDecOpt.obj")
             file(MAKE_DIRECTORY "${probe_dir}")
@@ -77,8 +77,11 @@ function(detect_asm)
         # before accepting a possibly unrelated program named uasm or asmc.
         find_program(LZMA_DEC_ASSEMBLER NAMES uasm asmc)
         set(fallback_reason "uasm/asmc unavailable")
-        if(LZMA_DEC_ASSEMBLER)
-            set(asm_dir "${CMAKE_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
+        if(LZMA_DEC_ASSEMBLER AND NOT CMAKE_OBJCOPY)
+            set(fallback_reason "objcopy unavailable for ELF non-executable stack metadata")
+        endif()
+        if(LZMA_DEC_ASSEMBLER AND CMAKE_OBJCOPY)
+            set(asm_dir "${PROJECT_SOURCE_DIR}/third_party/7z-algo/Asm/x86")
             set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/LzmaDecOpt-check")
             set(probe_obj "${probe_dir}/LzmaDecOpt.o")
             file(MAKE_DIRECTORY "${probe_dir}")
@@ -90,6 +93,16 @@ function(detect_asm)
                 RESULT_VARIABLE probe_result
                 OUTPUT_QUIET ERROR_QUIET TIMEOUT 15)
             if(probe_result STREQUAL "0" AND EXISTS "${probe_obj}")
+                # UASM does not emit GNU-stack metadata. Keep this on the
+                # object so installed static consumers inherit a safe stack.
+                execute_process(
+                    COMMAND "${CMAKE_OBJCOPY}"
+                        --add-section .note.GNU-stack=/dev/null
+                        --set-section-flags .note.GNU-stack=noload,readonly "${probe_obj}"
+                    RESULT_VARIABLE probe_result
+                    OUTPUT_QUIET ERROR_QUIET TIMEOUT 15)
+            endif()
+            if(probe_result STREQUAL "0" AND EXISTS "${probe_obj}")
                 file(READ "${probe_obj}" elf_header LIMIT 20 HEX)
                 # ELF64, little endian, relocatable, EM_X86_64.
                 if(elf_header MATCHES "^7f454c46020101[0-9a-f]*01003e00$")
@@ -98,7 +111,7 @@ function(detect_asm)
                     return()
                 endif()
             endif()
-            set(fallback_reason "uasm/asmc failed the ELF64 LzmaDecOpt assembly check")
+            set(fallback_reason "uasm/asmc failed the ELF64 LzmaDecOpt assembly/stack metadata check")
         endif()
     else()
         set(fallback_reason "unsupported target ${CMAKE_SYSTEM_NAME}/${target_arch} (${CMAKE_SIZEOF_VOID_P}-byte pointers)")

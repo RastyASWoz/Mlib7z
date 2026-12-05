@@ -1,4 +1,4 @@
-// lib7z.h — C ABI prototype for Mlib7z (versioning is not finalized)
+// lib7z.h — C ABI for Mlib7z
 // FFI-ready: Python ctypes, Rust FFI, Go cgo, C# P/Invoke, etc.
 //
 // All types are C-compatible. No C++ types in the public interface.
@@ -10,6 +10,11 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#define MLIB7Z_VERSION_MAJOR 1
+#define MLIB7Z_VERSION_MINOR 5
+#define MLIB7Z_VERSION_PATCH 0
+#define MLIB7Z_VERSION_STRING "1.5.0"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +32,9 @@ extern "C" {
 #else
     #define LIB7Z_API __attribute__((visibility("default")))
 #endif
+
+// Returns a static, null-terminated library version string; do not free it.
+LIB7Z_API const char* mlib7z_version(void);
 
 // ====================================================================
 // Error codes

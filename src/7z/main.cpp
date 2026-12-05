@@ -232,31 +232,21 @@ static auto parseArgs(int argc, char** argv) -> Options {
 }
 
 static void printHelp() {
-    std::printf("7-Zip 26.01 (lib7z)  Copyright (c) 1999-2024 Igor Pavlov\n\n"
-                "Usage: 7z <command> [<switches>...] <archive_name> [<file_names>...]\n\n"
-                "<Commands>\n"
-                "  a : Add files to archive     b : Benchmark\n"
-                "  d : Delete files from archive  e : Extract (no paths)\n"
-                "  h : Hash file                  i : Info\n"
-                "  l : List contents of archive   t : Test integrity\n"
-                "  x : eXtract files (full paths)\n\n"
-                "<Switches>\n"
-                "  -o{Directory} : set Output directory\n"
-                "  -p{Password}  : set Password\n"
-                "  -t{Type}      : set archive Type\n"
-                "  -mmt{N}       : compression threads (1..8)\n"
-                "  -mx{N}        : compression Level (0=store,1=fast..9=ultra)\n"
-                "  -m0{=Method}  : 7z Copy / LZMA / LZMA2\n"
-                "  -ms={on|off}  : 7z solid grouping\n"
-                "  -mm={Method}  : ZIP Copy / Store / Deflate\n"
-                "  -mem={Method} : ZIP ZipCrypto / AES256 (requires password)\n"
-                "  -mm{Method}   : Hash method (CRC32,SHA1,SHA256,SHA512,BLAKE2sp,MD5,XXH64)\n"
-                "  -ao{a|s}      : Overwrite mode (a=always, s=skip)\n"
-                "  -sns          : include NTFS alternate data streams\n"
-                "  -so           : extract file bytes to stdout (x/e)\n"
-                "  -y            : assume Yes on all queries\n");
-    std::printf("\nBenchmark: 7z b [iterations] [-md{bits|size[k|m|g]}] [-mmt{threads|=on}]\n");
-    std::printf("  -mm={LZMA|LZMA2|XZ|Deflate|BZip2|Copy} (XZ selects the LZMA2 codec)\n");
+    std::printf("Mlib7z 1.5.0  Copyright (c) 2026 Mlib7z contributors\nBased on 7-Zip / LZMA SDK by Igor Pavlov\n\n"
+                "Usage: 7z COMMAND [OPTIONS] ARCHIVE [FILES...]\n\n"
+                "Archive actions: a=create/append, d=remove entries, l=inspect, t=verify\n"
+                "Unpack: x=preserve folders, e=flatten folders\n"
+                "Tools: h=file checksums, i=available features, b=codec benchmark\n\n"
+                "Paths and access: -o{folder}, -p{password}, -t{format}\n"
+                "Compression: -mmt{1..8} workers, -mx{0..9} effort (0 stores bytes)\n"
+                "7z encoding: -m0={Copy|LZMA|LZMA2}, -ms={on|off} solid mode\n"
+                "ZIP encoding: -mm={Copy|Store|Deflate}\n"
+                "ZIP encryption: -mem={ZipCrypto|AES256} with -p{password}\n"
+                "Checksum selection: -mm{CRC32|SHA1|SHA256|SHA512|BLAKE2sp|MD5|XXH64}\n"
+                "Existing files: -aoa replaces, -aos skips; -y accepts prompts\n"
+                "Streams: -sns includes NTFS streams; -so writes unpacked bytes to stdout\n\n"
+                "Benchmark: 7z b [iterations] [-md{bits|size[k|m|g]}] [-mmt{threads|=on}]\n"
+                "Choose -mm={LZMA|LZMA2|XZ|Deflate|BZip2|Copy}; XZ benchmarks LZMA2.\n");
 }
 
 static mlib7z::CreateOptions createOptions(const Options& opts) {

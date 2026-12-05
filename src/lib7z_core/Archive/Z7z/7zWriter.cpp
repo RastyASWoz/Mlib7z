@@ -221,9 +221,10 @@ class Z7zWriterImpl : public ArchiveWriter {
 #else
         FILE* f = std::fopen("/dev/urandom", "rb");
         if (f) {
-            std::fread(buf, 1, size, f);
+            const auto received = std::fread(buf, 1, size, f);
             std::fclose(f);
-            return;
+            buf += received;
+            size -= received;
         }
         for (SizeT i = 0; i < size; i++)
             buf[i] = (Byte)(std::rand() & 0xFF);

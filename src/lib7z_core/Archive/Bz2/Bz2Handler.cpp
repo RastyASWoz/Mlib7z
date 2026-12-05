@@ -51,7 +51,10 @@ public:
             io::SubReader input(*_stream, 0, _packSize);
             Z7_TRY(decoder->code(input, checked, _packSize, {}, cb));
         }
-        if(cb)Z7_TRY(cb->setOperationResult(0)); return{};
+        if (cb) {
+            Z7_TRY(cb->setOperationResult(0));
+        }
+        return {};
     }
 };
 

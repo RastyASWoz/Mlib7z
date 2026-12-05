@@ -49,21 +49,23 @@ endif()
 add_test(NAME test_progress_cancellation COMMAND test_progress_cancellation)
 set_property(TEST test_progress_cancellation PROPERTY LABELS "common")
 
-add_executable(test_tier2_formats unit/test_tier2_formats.cpp)
-setup_cxx_compiler(test_tier2_formats)
-target_link_libraries(test_tier2_formats PRIVATE lib7z_core)
-if(BUILD_LIB7Z_FFI)
-    target_link_libraries(test_tier2_formats PRIVATE lib7z_ffi)
-    target_compile_definitions(test_tier2_formats PRIVATE MLIB7Z_TEST_FFI)
-    if(WIN32)
-        add_custom_command(TARGET test_tier2_formats POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "$<TARGET_FILE:lib7z_ffi>" "$<TARGET_FILE_DIR:test_tier2_formats>")
+if(MLIB7Z_ENABLE_EXTENDED_FORMATS)
+    add_executable(test_tier2_formats unit/test_tier2_formats.cpp)
+    setup_cxx_compiler(test_tier2_formats)
+    target_link_libraries(test_tier2_formats PRIVATE lib7z_core)
+    if(BUILD_LIB7Z_FFI)
+        target_link_libraries(test_tier2_formats PRIVATE lib7z_ffi)
+        target_compile_definitions(test_tier2_formats PRIVATE MLIB7Z_TEST_FFI)
+        if(WIN32)
+            add_custom_command(TARGET test_tier2_formats POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "$<TARGET_FILE:lib7z_ffi>" "$<TARGET_FILE_DIR:test_tier2_formats>")
+        endif()
     endif()
+    add_test(NAME test_tier2_formats COMMAND test_tier2_formats
+        "${CMAKE_SOURCE_DIR}/tests/fixtures" "${CMAKE_CURRENT_BINARY_DIR}/tier2-output")
+    set_property(TEST test_tier2_formats PROPERTY LABELS "common")
 endif()
-add_test(NAME test_tier2_formats COMMAND test_tier2_formats
-    "${CMAKE_SOURCE_DIR}/tests/fixtures" "${CMAKE_CURRENT_BINARY_DIR}/tier2-output")
-set_property(TEST test_tier2_formats PROPERTY LABELS "common")
 
 add_executable(test_offset_substream unit/test_offset_substream.cpp)
 setup_cxx_compiler(test_offset_substream)

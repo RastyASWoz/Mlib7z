@@ -25,8 +25,21 @@ static void checkFormat(const std::vector<Byte>& data, const std::string& expect
     CHECK(core::FormatDetector::detect(&reader, hint) == expected);
     auto after = reader.seek(0, io::SeekOrigin::Cur);
     CHECK(after && position && after.value() == position.value());
-    if (!expected.empty())
+    if (!expected.empty()) {
+#ifndef MLIB7Z_ENABLE_UNRAR
+        if (expected == "Rar") {
+            CHECK(!core::ArchiveRegistry::instance().findByName(expected));
+            return;
+        }
+#endif
+#ifndef MLIB7Z_ENABLE_EXTENDED_FORMATS
+        if (expected == "Zstd") {
+            CHECK(!core::ArchiveRegistry::instance().findByName(expected));
+            return;
+        }
+#endif
         CHECK(core::ArchiveRegistry::instance().findByName(expected));
+    }
 }
 
 int main() {
@@ -70,8 +83,13 @@ int main() {
                                                                              {"tgz", "GZip"},
                                                                              {"bz2", "BZip2"},
                                                                              {"xz", "XZ"},
+#ifdef MLIB7Z_ENABLE_UNRAR
                                                                              {"rar", "Rar"},
-                                                                             {"zst", "Zstd"}})
+#endif
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
+                                                                             {"zst", "Zstd"},
+#endif
+    })
         checkFormat(unknown, hint.second, hint.first);
     checkFormat(unknown, "", "unknown");
 

@@ -535,7 +535,7 @@ size_t g_LargePageSize;
 size_t g_LargePageSize = LARGE_PAGE_SIZE_DEFAULT;
 extern
 size_t g_LargePageThresholdMin;
-size_t g_LargePageThresholdMin = LARGE_PAGE_SIZE_DEFAULT ? LARGE_PAGE_SIZE_DEFAULT - 1 : 0;
+size_t g_LargePageThresholdMin = (LARGE_PAGE_SIZE_DEFAULT != 0) ? LARGE_PAGE_SIZE_DEFAULT - 1 : 0;
 extern
 UInt32 g_LargePageFlags;
 UInt32 g_LargePageFlags = 0;

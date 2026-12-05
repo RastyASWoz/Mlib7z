@@ -15,10 +15,22 @@ using namespace lib7z;
 int main() {
     try {
         auto& archives = core::ArchiveRegistry::instance();
-        for (const auto* format : {"7z",  "Zip", "Tar", "GZip", "BZip2", "XZ",  "Rar", "Zstd",  "Iso", "Udf",
-                                   "Cab", "Wim", "Dmg", "HFS",  "Ar",    "Rpm", "Chm", "Split", "Z",   "Cpio"})
+        for (const auto* format : {"7z", "Zip", "Tar", "GZip", "BZip2", "XZ", "Split"})
             REQUIRE(archives.createReader(format));
-        REQUIRE(archives.createReader("Zip") && archives.createWriter("Zip") && archives.createReader("Cpio"));
+        REQUIRE(archives.createWriter("Zip"));
+        for (const auto* format : {"Zstd", "Iso", "Udf", "Cab", "Wim", "Dmg", "HFS", "Ar", "Rpm", "Chm", "Z", "Cpio"}) {
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
+            REQUIRE(archives.createReader(format));
+#else
+            REQUIRE(!archives.createReader(format));
+            REQUIRE(!archives.createWriter(format));
+#endif
+        }
+#ifdef MLIB7Z_ENABLE_UNRAR
+        REQUIRE(archives.createReader("Rar"));
+#else
+        REQUIRE(!archives.createReader("Rar"));
+#endif
         auto& codecs = core::CodecRegistry::instance();
         REQUIRE(codecs.createDecoder(0x30101) && codecs.createEncoder(0x30101));
         auto hash = core::HashRegistry::instance().createHasher("SHA256");

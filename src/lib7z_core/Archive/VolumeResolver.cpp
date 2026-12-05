@@ -1,9 +1,12 @@
 #include "lib7z/archive/VolumeResolver.h"
 
 #include "7zCrc.h"
+#include "CpuArch.h"
 #include "lib7z/core/FormatDetector.h"
 #include "lib7z/io/FileStream.h"
+#ifdef MLIB7Z_ENABLE_UNRAR
 #include "Rar/RarCrypto.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -73,6 +76,7 @@ auto parseName(const std::filesystem::path& path) -> Name {
     return {};
 }
 
+#ifdef MLIB7Z_ENABLE_UNRAR
 auto readVar(const Byte*& cursor, const Byte* end, UInt64& value) -> bool {
     value = 0;
     for (unsigned shift = 0; shift < 64 && cursor != end; shift += 7) {
@@ -132,6 +136,8 @@ auto sniffEncryptedHeader(const Byte* cursor, const Byte* end, const Byte* probe
     }
 }
 
+#endif
+
 auto sniffHeader(const Byte* data, size_t size, const std::string& password) -> Header {
     Header result;
     result.rawSignature = (size >= 6 && std::memcmp(data, "\x37\x7a\xbc\xaf\x27\x1c", 6) == 0) ||
@@ -144,6 +150,7 @@ auto sniffHeader(const Byte* data, size_t size, const std::string& password) -> 
                                                     "7zXZ\0",
                                                     6) == 0) ||
                           (size >= 262 && std::memcmp(data + 257, "ustar", 5) == 0);
+#ifdef MLIB7Z_ENABLE_UNRAR
     if (size < 7 || std::memcmp(data, "Rar!\x1a\x07", 6) != 0)
         return result;
     if (data[6] == 0 && size >= 14 && data[9] == 0x73) {
@@ -179,6 +186,9 @@ auto sniffHeader(const Byte* data, size_t size, const std::string& password) -> 
         result.multi = (arcFlags & 1) != 0;
         result.index = static_cast<size_t>(volume) + 1;
     }
+#else
+    (void)password;
+#endif
     return result;
 }
 
@@ -187,6 +197,7 @@ auto sniff(const std::filesystem::path& path, const std::string& password) -> He
     std::array<Byte, 4096> bytes{};
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     auto header = sniffHeader(bytes.data(), static_cast<size_t>(file.gcount()), password);
+#ifdef MLIB7Z_ENABLE_UNRAR
     if (!header.rarVersion && !header.rawSignature) {
         io::FileInStream reader;
         if (reader.open(path.u8string().c_str())) {
@@ -199,6 +210,7 @@ auto sniff(const std::filesystem::path& path, const std::string& password) -> He
             }
         }
     }
+#endif
     return header;
 }
 
@@ -226,6 +238,7 @@ auto readExactAt(std::ifstream& file, UInt64 offset, Byte* dst, size_t size) -> 
     return static_cast<size_t>(file.gcount()) == size;
 }
 
+#ifdef MLIB7Z_ENABLE_UNRAR
 auto rar5VolumeHasNext(const std::filesystem::path& path, const std::string& password) -> std::optional<bool> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
@@ -424,6 +437,8 @@ auto rar4VolumeHasNext(const std::filesystem::path& path) -> bool {
     return false;
 }
 
+#endif
+
 auto failure(ErrorCode error) -> VolumeResolveResult {
     VolumeResolveResult result;
     result.status = error;
@@ -617,6 +632,7 @@ auto resolveFiles(const std::filesystem::path& inputPath, const std::string& pas
         missingName(expected);
         return result;
     }
+#ifdef MLIB7Z_ENABLE_UNRAR
     if (!result.volumes.empty() && input.header.multi) {
         const auto& lastVolume = result.volumes.back();
         const auto next5 = input.header.rarVersion == 5 ? rar5VolumeHasNext(lastVolume, password) : std::optional<bool>{false};
@@ -630,6 +646,7 @@ auto resolveFiles(const std::filesystem::path& inputPath, const std::string& pas
             return result;
         }
     }
+#endif
     if (!result.volumes.empty())
         result.firstVolumeOffset = sniff(result.volumes.front(), password).sfxOffset;
     if (kind == Naming::Raw && !sniffVolumes(result.volumes).rawSignature)

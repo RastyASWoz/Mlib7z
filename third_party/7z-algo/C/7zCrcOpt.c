@@ -51,6 +51,8 @@ CRC_FUNC_PRE_LE(Z7_CRC_NUM_TABLES_USE)
 {
   const Byte *p = (const Byte *)data;
   const Byte *lim;
+  if (size == 0)
+    return v;
   for (; size && ((unsigned)(ptrdiff_t)p & (7 - (Z7_CRC_NUM_TABLES_USE & 4))) != 0; size--, p++)
     v = CRC_UPDATE_BYTE_2(v, *p);
   lim = p + size;
@@ -138,6 +140,8 @@ CRC_FUNC_PRE_BE(Z7_CRC_NUM_TABLES_USE)
 {
   const Byte *p = (const Byte *)data;
   const Byte *lim;
+  if (size == 0)
+    return v;
   table += 0x100;
   v = Z7_BSWAP32(v);
   for (; size && ((unsigned)(ptrdiff_t)p & (7 - (Z7_CRC_NUM_TABLES_USE & 4))) != 0; size--, p++)

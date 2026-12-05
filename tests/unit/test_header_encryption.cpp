@@ -69,6 +69,7 @@ static void verifyC(mlib7z_archive_t handle) {
     CHECK(found);
 }
 
+#ifdef MLIB7Z_ENABLE_UNRAR
 static void verifyRar(mlib7z::Archive& archive) {
     CHECK(!archive.isHeaderEncrypted());
     CHECK(archive.count() == 7);
@@ -199,6 +200,8 @@ static void testRar(const std::filesystem::path& fixtures) {
     }
 }
 
+#endif
+
 int main(int argc, char** argv) {
     if (argc != 3)
         return 2;
@@ -206,7 +209,9 @@ int main(int argc, char** argv) {
     using mlib7z::ErrorCode;
     const auto fixtures = std::filesystem::u8path(argv[1]);
     const auto output = std::filesystem::u8path(argv[2]);
+#ifdef MLIB7Z_ENABLE_UNRAR
     testRar(fixtures.parent_path() / "rar");
+#endif
     const auto path = fixtures / "headers.7z";
     const auto bytes = readFile(path);
     CHECK(!bytes.empty());

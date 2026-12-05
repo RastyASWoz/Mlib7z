@@ -6,7 +6,10 @@ namespace lib7z::archive {
 inline UInt32 cabChecksum(const Byte* data, SizeT size) {
     UInt32 result = 0;
     while (size >= 4) {
-        result ^= GetUi32(data);
+        // CFDATA lengths are stored as UInt16. Read their bytes without
+        // aliasing them through GetUi32's UInt32 pointer under GCC LTO.
+        result ^= UInt32(data[0]) | (UInt32(data[1]) << 8) |
+                  (UInt32(data[2]) << 16) | (UInt32(data[3]) << 24);
         data += 4;
         size -= 4;
     }

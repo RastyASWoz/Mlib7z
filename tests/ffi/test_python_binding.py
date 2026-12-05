@@ -310,7 +310,7 @@ class PythonBindingTests(unittest.TestCase):
 
     def test_open_file_and_memory_metadata(self):
         for name, format_name, root in (
-            ("test_7z.7z", "7z", "test"),
+            ("test_7z.7z", "7z", "input"),
             ("test_zip.zip", "zip", "input"),
             ("test_tar.tar", "tar", "input"),
         ):

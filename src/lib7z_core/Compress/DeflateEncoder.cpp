@@ -502,10 +502,13 @@ class DeflateEncoder : public ICoder {
                 job->data.resize(used);
                 history.assign(job->data.end() - std::min<SizeT>(32768, used), job->data.end());
                 const bool last = eof;
-                auto run = [job, last, this, &cancel] {
+                auto run = [job, last, this, &cancel]() mutable {
+                    // The future retains this callable. Break its ownership of Job
+                    // before encoding so cancellation and exceptions cannot leave a cycle.
+                    auto activeJob = std::move(job);
                     auto encoder = std::make_unique<DeflateEncoder>();
                     encoder->_level = _level; encoder->_maxChain = _maxChain;
-                    job->result = encoder->encodeChunk(job->data, job->history, last, job->output, &cancel);
+                    activeJob->result = encoder->encodeChunk(activeJob->data, activeJob->history, last, activeJob->output, &cancel);
                 };
                 if (_threads > 1) job->done = workers.submit(std::move(run));
                 else run();

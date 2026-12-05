@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <type_traits>
 
 namespace fs = std::filesystem;
 using namespace lib7z;
@@ -233,6 +235,12 @@ void pathErrors(const fs::path& root) {
                                   MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE) == LIB7Z_OK);
     REQUIRE(readFile(root / "c-skip/last.txt") == "payload");
     REQUIRE(mlib7z_extract_all_ex(handle, root.u8string().c_str(), static_cast<mlib7z_error_policy_t>(99)) ==
+            LIB7Z_ERR_INVALID_ARG);
+    mlib7z_extract_options_t cOptions{};
+    mlib7z_extract_options_init(&cOptions);
+    const std::underlying_type_t<mlib7z_error_policy_t> invalidPolicy = 99;
+    std::memcpy(&cOptions.error_policy, &invalidPolicy, sizeof(invalidPolicy));
+    REQUIRE(mlib7z_extract_all_with_options(handle, root.u8string().c_str(), &cOptions) ==
             LIB7Z_ERR_INVALID_ARG);
 #endif
 }

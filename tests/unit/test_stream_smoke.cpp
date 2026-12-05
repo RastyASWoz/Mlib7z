@@ -165,9 +165,11 @@ static void test_result_semantics() {
     CHECK(!copied && copied.error() == ErrorCode::DataError);
     copied = value;
     CHECK(copied && *copied == "value");
-    copied = copied;
+    const auto& copiedAlias = copied;
+    copied = copiedAlias;
     CHECK(copied && *copied == "value");
-    copiedError = copiedError;
+    const auto& errorAlias = copiedError;
+    copiedError = errorAlias;
     CHECK(!copiedError && copiedError.error() == ErrorCode::DataError);
 
     Result<std::unique_ptr<int>> owned = std::make_unique<int>(7);

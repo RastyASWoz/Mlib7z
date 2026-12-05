@@ -163,7 +163,7 @@ class HfsReader : public OpticalReader {
                 if (node[8] != 0)
                     return ErrorCode::DataError;
                 for (const auto& entry : entries.value()) {
-                    if (entry.size() < 6 || GetBe16(entry.data()) + 6 > entry.size())
+                    if (entry.size() < 6 || static_cast<size_t>(GetBe16(entry.data())) + 6 > entry.size())
                         return ErrorCode::DataError;
                     Z7_TRY(walk(GetBe32(entry.data() + entry.size() - 4), level - 1));
                 }

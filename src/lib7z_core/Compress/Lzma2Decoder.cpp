@@ -7,6 +7,9 @@
 #include "Alloc.h"
 #include "Lzma2DecMt.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace {
 
 using namespace lib7z;
@@ -154,35 +157,21 @@ class Lzma2Decoder : public ICoder {
         props.outStep_ST = _outStep;
 
 #ifndef Z7_ST
-        {
-            props.numThreads = 1;
-            UInt32 numThreads = _numThreads;
-            if (_tryMt && numThreads >= 1) {
-                UInt32 dictSize = (_prop == 40) ? 0xFFFFFFFF : ((UInt32(2) | (_prop & 1)) << (_prop / 2 + 11));
-                UInt64 blockSize = (UInt64)dictSize << 2;
-                UInt64 kMin = UInt64(1) << 20;
-                if (blockSize < kMin)
-                    blockSize = kMin;
-                UInt64 kMax = UInt64(1) << 28;
-                if (blockSize > kMax)
-                    blockSize = kMax;
-                if (blockSize < dictSize)
-                    blockSize = dictSize;
-                blockSize = (blockSize + kMin - 1) & ~(kMin - 1);
-
-                size_t expectedBlockSize = (size_t)blockSize;
-                if (expectedBlockSize == blockSize) {
-                    size_t inBlockMax = expectedBlockSize + expectedBlockSize / 16;
-                    props.outBlockMax = expectedBlockSize;
-                    props.inBlockMax = inBlockMax;
-                    size_t overhead = props.inBufSize_MT + (1 << 16);
-                    UInt64 okThreads = _memLimit / (props.outBlockMax + props.inBlockMax + overhead);
-                    if (numThreads > okThreads)
-                        numThreads = (UInt32)okThreads;
-                    if (numThreads == 0)
-                        numThreads = 1;
-                    props.numThreads = numThreads;
-                }
+        if (_tryMt && _numThreads > 1) {
+            // LZMA2's property byte specifies the history dictionary, not a block size.
+            const UInt64 dictionary = _prop == 40 ? UInt64{0xFFFFFFFF}
+                : (UInt64{2} + _prop % 2) * (UInt64{1} << (11 + _prop / 2));
+            // Keep the C backend's block capacity; large dictionaries need at least
+            // their history size. Reserve a full second block for packed input.
+            const UInt64 outputCapacity = std::max(dictionary, UInt64{props.outBlockMax});
+            const UInt64 inputCapacity = outputCapacity + props.inBufSize_MT;
+            if (inputCapacity <= std::numeric_limits<size_t>::max()) {
+                props.outBlockMax = static_cast<size_t>(outputCapacity);
+                props.inBlockMax = static_cast<size_t>(inputCapacity);
+                // Include input links, probability tables and thread stack headroom.
+                const UInt64 workerBudget = outputCapacity + inputCapacity + (UInt64{2} << 20);
+                const UInt64 workers = std::clamp<UInt64>(_memLimit / workerBudget, 1, _numThreads);
+                props.numThreads = static_cast<unsigned>(workers);
             }
         }
 #endif

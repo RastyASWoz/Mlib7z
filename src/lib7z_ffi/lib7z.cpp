@@ -18,6 +18,7 @@
 #include <cstring>
 #include <exception>
 #include <optional>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -161,12 +162,16 @@ static auto toExtractOptions(const mlib7z_extract_options_t* opts, mlib7z::Extra
     default:
         return LIB7Z_ERR_INVALID_ARG;
     }
-    if (opts->error_policy != MLIB7Z_ERROR_POLICY_ABORT &&
-        opts->error_policy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE) {
+    // C/ctypes callers can supply integers outside the C++ enum's value range.
+    // Read the representation without an enum load, which itself would be UB.
+    std::underlying_type_t<mlib7z_error_policy_t> errorPolicy;
+    std::memcpy(&errorPolicy, &opts->error_policy, sizeof(errorPolicy));
+    if (errorPolicy != MLIB7Z_ERROR_POLICY_ABORT &&
+        errorPolicy != MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE) {
         return LIB7Z_ERR_INVALID_ARG;
     }
-    out.errorPolicy = opts->error_policy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE ? mlib7z::ErrorPolicy::SkipAndContinue
-                                                                                  : mlib7z::ErrorPolicy::Abort;
+    out.errorPolicy = errorPolicy == MLIB7Z_ERROR_POLICY_SKIP_AND_CONTINUE ? mlib7z::ErrorPolicy::SkipAndContinue
+                                                                        : mlib7z::ErrorPolicy::Abort;
     out.preserveTimestamps = (opts->preserve_timestamps != 0);
     out.preservePosixAttributes = (opts->preserve_posix_attributes != 0);
     out.preserveLinks = (opts->preserve_links != 0);
@@ -180,6 +185,10 @@ static auto toExtractOptions(const mlib7z_extract_options_t* opts, mlib7z::Extra
 // Library lifecycle
 // ====================================================================
 extern "C" {
+LIB7Z_API const char* mlib7z_version(void) {
+    return MLIB7Z_VERSION_STRING;
+}
+
 // ====================================================================
 // Modern Archive facade: every entry point contains C++ exceptions.
 // ====================================================================
@@ -715,7 +724,7 @@ LIB7Z_API lib7z_error_t mlib7z_extract_all_ex(mlib7z_archive_t archive, const ch
                                               mlib7z_error_policy_t error_policy) {
     mlib7z_extract_options_t opts{};
     mlib7z_extract_options_init(&opts);
-    opts.error_policy = error_policy;
+    std::memcpy(&opts.error_policy, &error_policy, sizeof(error_policy));
     return mlib7z_extract_all_with_options(archive, dest_dir, &opts);
 }
 

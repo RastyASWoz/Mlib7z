@@ -1,6 +1,0 @@
-F	hello.txt	branch-large.apfs.0.raw.xz
-F	empty	branch-large.apfs.1.raw.xz
-F	large.bin	branch-large.apfs.2.raw.xz
-D	folder	-
-F	folder/中文-🚀.bin	branch-large.apfs.4.raw.xz
-A	folder/中文-🚀.bin:myxattr	branch-large.apfs.5.raw.xz

@@ -5,6 +5,7 @@
 #define LIB7Z_IO_MEMORYSTREAM_H
 
 #include "lib7z/io/Stream.h"
+#include <cstring>
 
 #include <vector>
 

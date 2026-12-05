@@ -15,6 +15,7 @@
     #endif
     #include <windows.h>
 #else
+    #include <cerrno>
     #include <fcntl.h>
     #include <sys/stat.h>
     #include <unistd.h>
@@ -200,6 +201,10 @@ auto FileReader::open(const char* path) -> VoidResult {
             return ErrorCode::AccessDenied;
         return ErrorCode::Fail;
     }
+#if defined(__linux__)
+    // Advisory only: filesystems may decline the sequential read-ahead hint.
+    (void)::posix_fadvise(_impl->fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+#endif
 #endif
     return {};
 }
@@ -235,7 +240,10 @@ auto FileReader::read(Byte* buffer, SizeT size) -> Result<SizeT> {
         return ErrorCode::ReadError;
     return static_cast<SizeT>(bytesRead);
 #else
-    ssize_t n = ::read(_impl->fd, buffer, size);
+    ssize_t n;
+    do {
+        n = ::read(_impl->fd, buffer, size);
+    } while (n < 0 && errno == EINTR);
     if (n < 0)
         return ErrorCode::ReadError;
     return static_cast<SizeT>(n);
@@ -425,7 +433,10 @@ auto FileWriter::write(const Byte* data, SizeT size) -> Result<SizeT> {
         return ErrorCode::WriteError;
     return static_cast<SizeT>(bytesWritten);
 #else
-    ssize_t n = ::write(_impl->fd, data, size);
+    ssize_t n;
+    do {
+        n = ::write(_impl->fd, data, size);
+    } while (n < 0 && errno == EINTR);
     if (n < 0)
         return ErrorCode::WriteError;
     return static_cast<SizeT>(n);
@@ -517,7 +528,9 @@ auto FileWriter::preallocate(UInt64 length) -> VoidResult {
         defined(__DragonFly__)
     allocated = ftruncate(_impl->fd, size);
     #else
-    allocated = posix_fallocate(_impl->fd, 0, size);
+    do {
+        allocated = posix_fallocate(_impl->fd, 0, size);
+    } while (allocated == EINTR);
     if (allocated != 0)
         allocated = ftruncate(_impl->fd, size);
     #endif

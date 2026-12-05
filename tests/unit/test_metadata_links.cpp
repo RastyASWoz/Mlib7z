@@ -46,7 +46,7 @@ struct Entry {
     char type = '0';
     std::string target;
     unsigned mode = 0755;
-    std::string data;
+    std::string data{};
 };
 
 auto makeTar(const std::vector<Entry>& entries) -> std::vector<uint8_t> {

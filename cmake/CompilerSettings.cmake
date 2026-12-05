@@ -25,6 +25,9 @@ function(setup_c_compiler target)
             $<$<CONFIG:Release>:NDEBUG>
         )
     else()
+        # The SDK uses // comments and GNU/POSIX APIs in its C90 sources.
+        # GNU90 preserves the dialect while exposing those required extensions.
+        set_property(TARGET ${target} PROPERTY C_EXTENSIONS ON)
         target_compile_options(${target} PRIVATE
             -Werror -Wall -Wextra
             $<$<NOT:$<CONFIG:Debug>>:-O2>
@@ -97,12 +100,31 @@ function(mlib7z_setup_lto target)
             target_link_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/LTCG>" "$<$<NOT:$<CONFIG:Debug>>:/INCREMENTAL:NO>")
         endif()
     else()
-        include(CheckIPOSupported)
-        check_ipo_supported(RESULT supported LANGUAGES C CXX)
+        # One toolchain probe per configure, shared by all library/test targets.
+        get_property(ipo_checked GLOBAL PROPERTY MLIB7Z_IPO_CHECKED)
+        if(NOT ipo_checked)
+            include(CheckIPOSupported)
+            check_ipo_supported(RESULT supported LANGUAGES C CXX)
+            set_property(GLOBAL PROPERTY MLIB7Z_IPO_CHECKED TRUE)
+            set_property(GLOBAL PROPERTY MLIB7Z_IPO_SUPPORTED "${supported}")
+            if(NOT supported)
+                message(STATUS "LTO unavailable: the C/C++ toolchain did not pass the IPO check")
+            endif()
+        endif()
+        get_property(supported GLOBAL PROPERTY MLIB7Z_IPO_SUPPORTED)
         if(supported)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE)
             set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
+            get_target_property(kind ${target} TYPE)
+            if(kind STREQUAL "STATIC_LIBRARY" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                # Clang must load its linker plugin to consume installed bitcode
+                # archives even when the consumer itself does not enable IPO.
+                # Preserve CMake's selected mode: plain -flto would override
+                # -flto=thin on the final link command and select full LTO.
+                target_link_options(${target} INTERFACE
+                    "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>:${CMAKE_CXX_COMPILE_OPTIONS_IPO}>")
+            endif()
         endif()
     endif()
 endfunction()

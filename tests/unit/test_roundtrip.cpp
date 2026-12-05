@@ -29,10 +29,13 @@ extern void __zip_handler_anchor();
 extern void __zip_writer_anchor();
 extern void __deflate_encoder_anchor();
 extern void __deflate_decoder_anchor();
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
 extern void __ar_writer_anchor();
 extern void __ar_handler_anchor();
 extern void __cpio_writer_anchor();
 extern void __cpio_handler_anchor();
+
+#endif
 
 // ============================================================
 // Shared test helpers
@@ -527,6 +530,7 @@ static void test_zip_empty() {
 // ============================================================
 // Ar roundtrip — single file
 // ============================================================
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
 static void test_ar_roundtrip() {
     __ar_writer_anchor();
     __ar_handler_anchor();
@@ -696,6 +700,21 @@ static void test_cab_roundtrip() {
     CHECK(out[2] == 'C');
     CHECK(out[3] == 'F');
 
+    // Golden CFDATA checksum includes both 16-bit lengths, not just payload.
+    const auto little32 = [](const Byte* p) -> UInt32 {
+        return UInt32(p[0]) | (UInt32(p[1]) << 8) | (UInt32(p[2]) << 16) | (UInt32(p[3]) << 24);
+    };
+    if (out.size() < 44) {
+        CHECK(out.size() >= 44);
+        return;
+    }
+    const SizeT blockOffset = little32(out.data() + 36);
+    if (blockOffset > out.size() || out.size() - blockOffset < 8) {
+        CHECK(false);
+        return;
+    }
+    CHECK(little32(out.data() + blockOffset) == 0x377d6256u);
+
     auto reader = reg.createReader("Cab");
     CHECK(reader != nullptr);
     CHECK(reader->open(std::make_unique<io::MemoryReader>(out)).has_value());
@@ -823,6 +842,8 @@ static void test_cab_large() {
     std::fprintf(stderr, "  test_cab_large PASSED (%zu bytes)\n", data.size());
 }
 
+#endif
+
 // ============================================================
 // main
 // ============================================================
@@ -848,6 +869,7 @@ int main() {
     test_zip_deflate();
     test_zip_empty();
 
+#ifdef MLIB7Z_ENABLE_EXTENDED_FORMATS
     std::printf("\n--- Ar ---\n");
     test_ar_roundtrip();
     test_ar_multi();
@@ -861,6 +883,8 @@ int main() {
     test_cab_empty();
     test_cab_multi();
     test_cab_large();
+
+#endif
 
     std::printf("\n=== Results: %d failures ===\n", g_failures);
     return g_failures > 0 ? 1 : 0;

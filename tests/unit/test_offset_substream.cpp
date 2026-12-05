@@ -142,7 +142,7 @@ static void checkArchive(mlib7z::Archive& archive, const std::string& format) {
         if (items[index].isDir)
             continue;
         ++files;
-        const auto expected = readFile(fs::path("tests/corpus/input/WIFI") / fs::u8path(items[index].name).filename());
+        const auto expected = readFile(fs::path("tests/corpus/input/sample") / fs::u8path(items[index].name).filename());
         CHECK(!expected.empty() && expected.size() == items[index].size);
         std::vector<Byte> actual;
         CHECK(archive.extractToMemory(index, actual).has_value());
@@ -192,7 +192,7 @@ static void testCamouflage(const fs::path& directory, const std::string& format,
             if (item.isDir)
                 continue;
             CHECK(readFile(output / fs::u8path(item.name)) ==
-                  readFile(fs::path("tests/corpus/input/WIFI") / fs::u8path(item.name).filename()));
+                  readFile(fs::path("tests/corpus/input/sample") / fs::u8path(item.name).filename()));
         }
     }
     auto memory = mlib7z::Archive::openMemory(disguised.data(), disguised.size());

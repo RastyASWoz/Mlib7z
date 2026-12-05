@@ -1,136 +1,297 @@
 name: CI
 
-on:
+"on":
   push:
-    branches: [ "main" ]
-    tags: [ "v*" ]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 jobs:
   precheck:
-    name: Check Duplicate Tag Run
+    name: Check duplicate tag run
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
     steps:
-      - name: Check out commit & tags
+      - uses: actions/checkout@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/checkout@v4
         with:
           fetch-depth: 1
-
-      - name: Skip main push if HEAD has a v* release tag
+      - name: Skip main push when HEAD has a release tag
         id: check
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
             git fetch origin --tags --quiet
-            TAGS=$(git tag --points-at HEAD --list 'v*')
-            if [ -n "$TAGS" ]; then
-              echo "Skipping duplicate main CI run because release tag(s) exist on HEAD: $TAGS"
+            tags=$(git tag --points-at HEAD --list 'v*')
+            if [[ -n "$tags" ]]; then
+              echo "Release tag on HEAD; skipping duplicate main run: $tags"
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           fi
           echo "should_run=true" >> "$GITHUB_OUTPUT"
 
-  build-and-test:
-    name: Build & Test (Windows MSVC)
+  build-windows:
+    name: Windows x64 / MSVC
     needs: precheck
     if: needs.precheck.outputs.should_run == 'true'
     runs-on: windows-latest
-
+    timeout-minutes: 45
     env:
       SCCACHE_GHA_ENABLED: "true"
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Set up MSVC Developer Command Prompt
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Set up sccache (Compiler Cache for Incremental Build)
-        # v0.0.11 exports ACTIONS_CACHE_SERVICE_V2 for the GHA cache backend.
-        uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: "v0.19.0"
-
-      - name: Configure CMake (Ninja + sccache)
-        run: >
-          cmake -B build -S .
-          -G Ninja
+      - name: Configure Release
+        run: >-
+          cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           -DCMAKE_C_COMPILER_LAUNCHER=sccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DBUILD_7Z_CLI=ON
-          -DBUILD_LIB7Z_FFI=ON
-          -DENABLE_EXTENDED_TESTS=OFF
-
-      - name: Build targets (Incremental via sccache)
-        run: cmake --build build --parallel
-
-      - name: Show sccache statistics
-        run: sccache --show-stats
-
-      - name: Run CTest (Common Test Suite)
+          -DBUILD_TESTS=ON -DBUILD_7Z_CLI=ON -DBUILD_LIB7Z_FFI=ON
+          -DMLIB7Z_ENABLE_EXTENDED_FORMATS=OFF -DMLIB7Z_ENABLE_UNRAR=OFF
+      - name: Build
+        run: cmake --build build
+      - name: Test common workflows
         run: ctest --test-dir build --output-on-failure -L common --parallel 4
-
-      - name: Stage Distribution Package
+      - name: Show compiler cache statistics
+        if: always()
+        run: sccache --show-stats
+      - name: Install and package
         shell: pwsh
         run: |
           cmake --install build --prefix dist
-
-          Copy-Item -Path LICENSE -Destination dist/
-          Copy-Item -Path README.md -Destination dist/
-          Copy-Item -Path README_zh.md -Destination dist/
-
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.md, README.md -Destination dist/
+          if (Test-Path README_zh.md) { Copy-Item README_zh.md dist/ }
           Compress-Archive -Path dist/* -DestinationPath mlib7z-windows-x64.zip
-
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: mlib7z-windows-x64
           path: mlib7z-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build-linux:
+    name: Linux x64 / ${{ matrix.compiler }}
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            cc: gcc
+            cxx: g++
+            ldflags: ""
+          - compiler: clang
+            cc: clang
+            cxx: clang++
+            ldflags: -fuse-ld=lld
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      LDFLAGS: ${{ matrix.ldflags }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config
+      - name: Install Clang and LLD
+        if: matrix.compiler == 'clang'
+        run: sudo apt-get install -y clang lld
+      - name: Configure Release with LTO
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
+          -DMLIB7Z_ENABLE_LTO=ON
+          -DBUILD_TESTS=ON -DBUILD_7Z_CLI=ON -DBUILD_LIB7Z_FFI=ON
+          -DMLIB7Z_ENABLE_EXTENDED_FORMATS=OFF -DMLIB7Z_ENABLE_UNRAR=OFF
+      - name: Verify GCC LTO is enabled
+        if: matrix.compiler == 'gcc'
+        run: grep -q -- '-flto' build/build.ninja
+      - name: Verify Clang ThinLTO is enabled
+        if: matrix.compiler == 'clang'
+        run: grep -q -- '-flto=thin' build/build.ninja
+      - name: Build
+        run: cmake --build build
+      - name: Test common workflows
+        run: ctest --test-dir build -L common --output-on-failure --parallel 4
+      - name: Install and package
+        if: matrix.compiler == 'gcc'
+        run: |
+          cmake --install build --prefix dist
+          test -f dist/lib/pkgconfig/mlib7z.pc
+          test -f dist/lib/liblib7z_ffi.so.1.5.0
+          PKG_CONFIG_PATH="$PWD/dist/lib/pkgconfig" pkg-config --validate mlib7z
+          cp LICENSE THIRD_PARTY_LICENSES.md README.md dist/
+          if [[ -f README_zh.md ]]; then cp README_zh.md dist/; fi
+          tar -czf mlib7z-linux-x64.tar.gz -C dist .
+          tar -tzf mlib7z-linux-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: matrix.compiler == 'gcc'
+        with:
+          name: mlib7z-linux-x64
+          path: mlib7z-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  sanitizer-linux:
+    name: Linux x64 / ASan + UBSan + LSan
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CC: clang
+      CXX: clang++
+      # Environment flags also instrument the independently configured SDK consumers.
+      CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -shared-libasan
+      CXXFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -shared-libasan
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build tools and sanitizer runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang libclang-rt-dev pkg-config
+      - name: Locate Clang's shared ASan runtime
+        run: |
+          asan_runtime=$(clang -print-file-name=libclang_rt.asan-x86_64.so)
+          test -f "$asan_runtime"
+          echo "ASAN_RUNTIME=$asan_runtime" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(dirname "$asan_runtime")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Configure instrumented build
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DMLIB7Z_ENABLE_LTO=OFF -DUSE_ASM_OPT=OFF
+          -DBUILD_TESTS=ON -DBUILD_7Z_CLI=ON -DBUILD_LIB7Z_FFI=ON
+          -DMLIB7Z_ENABLE_EXTENDED_FORMATS=OFF -DMLIB7Z_ENABLE_UNRAR=OFF
+      - name: Build
+        run: cmake --build build
+      - name: Native common tests with strict leak detection
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          LSAN_OPTIONS: exitcode=23
+        run: |
+          ctest --test-dir build -L common --output-on-failure --parallel 4 \
+            -E '^(SdkInstalledConsumer|test_smoke_c_abi|test_python_binding)$'
+          ctest --test-dir build -R '^FfiC$' --output-on-failure
+      - name: Python hosts with the matching ASan runtime
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+        run: |
+          LD_PRELOAD="$ASAN_RUNTIME" ctest --test-dir build -L common --output-on-failure --parallel 4 \
+            -R '^(SdkInstalledConsumer|test_smoke_c_abi|test_python_binding)$'
+
+  build-macos:
+    name: macOS arm64 / Apple Clang
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Prepare ARM64 build tools
+        run: |
+          test "$(uname -m)" = arm64
+          if ! command -v ninja >/dev/null 2>&1; then brew install ninja; fi
+      - name: Configure Release
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DBUILD_TESTS=ON -DBUILD_7Z_CLI=ON -DBUILD_LIB7Z_FFI=ON
+          -DMLIB7Z_ENABLE_EXTENDED_FORMATS=OFF -DMLIB7Z_ENABLE_UNRAR=OFF
+      - name: Build
+        run: cmake --build build
+      - name: Test common workflows
+        run: ctest --test-dir build -L common --output-on-failure --parallel 4
+      - name: Install and package
+        run: |
+          cmake --install build --prefix dist
+          cp LICENSE THIRD_PARTY_LICENSES.md README.md dist/
+          if [[ -f README_zh.md ]]; then cp README_zh.md dist/; fi
+          tar -czf mlib7z-macos-arm64.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mlib7z-macos-arm64
+          path: mlib7z-macos-arm64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   release:
-    name: Create GitHub Release
-    needs: build-and-test
+    name: Publish release assets
+    needs: [build-windows, build-linux, sanitizer-linux, build-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-
     steps:
-      - name: Check out repository (for tag release notes)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Extract changelog from annotated tag
-        run: |
-          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > release-notes.md
-
-      - name: Download Build Artifact
-        uses: actions/download-artifact@v4
+      - name: Read annotated tag notes
+        run: git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > release-notes.md
+      - uses: actions/download-artifact@v4
         with:
-          name: mlib7z-windows-x64
-
-      - name: Publish Release Assets
-        uses: softprops/action-gh-release@v2
+          pattern: mlib7z-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
-          files: mlib7z-windows-x64.zip
+          files: |
+            mlib7z-windows-x64.zip
+            mlib7z-linux-x64.tar.gz
+            mlib7z-macos-arm64.tar.gz
+          fail_on_unmatched_files: true
           body_path: release-notes.md
           generate_release_notes: true
           draft: false
